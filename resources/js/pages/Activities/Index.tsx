@@ -1,0 +1,254 @@
+import { Head, useForm } from '@inertiajs/react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import AppLayout, { Icon } from '../../layouts/AppLayout';
+import type { User } from '../../layouts/AppLayout';
+
+type Status = 'realizada' | 'programada' | 'cancelada' | 'pospuesta';
+type Source = '' | 'gps' | 'manual';
+type Option = { id: number; name: string; is_active: boolean };
+type Activity = {
+    id: number; owner_name: string; is_own: boolean; sector_id: number; sector_name: string;
+    activity_type_id: number; activity_type_name: string; activity_at: string; status: Status;
+    municipality: string; place: string; street: string | null; street_number: string | null; neighborhood: string | null; liaison: string | null; description: string;
+    attendees: number | null; children: number | null; students: number | null;
+    attendance_notes: string | null; agreements: string | null; contact?: string | null;
+    latitude: number | null; longitude: number | null; location_source: Source | null;
+    location_accuracy_m: number | null; created_at: string; updated_at: string;
+    can_edit: boolean; can_delete: boolean;
+};
+type Form = {
+    sector_id: number; activity_type_id: number; activity_at: string; status: Status;
+    municipality: string; street: string; street_number: string; neighborhood: string; liaison: string; description: string;
+    attendees: number | null; children: number | null; students: number | null;
+    attendance_notes: string; agreements: string; contact: string;
+    latitude: number | null; longitude: number | null; location_source: Source;
+    location_accuracy_m: number | null; date_override_reason: string; location_override_reason: string;
+};
+type Props = {
+    user: User; activities: Activity[]; sectors: Option[]; types: Option[]; municipalities: string[]; reverseGeocodingEnabled?: boolean;
+    canViewActivities?: boolean; canViewAllActivities?: boolean; canCreateActivities?: boolean;
+    canManualDate?: boolean; canManualLocation?: boolean; canViewContact?: boolean;
+    canViewSettings?: boolean; canManageSettings?: boolean; status?: string;
+};
+type Modal = { mode: 'view' | 'edit' | 'delete'; row: Activity } | { mode: 'create' };
+const statuses: Record<Status, string> = { realizada: 'Realizada', programada: 'Programada', cancelada: 'Cancelada', pospuesta: 'Pospuesta' };
+const colors: Record<Status, string> = { realizada: 'bg-emerald-50 text-emerald-800', programada: 'bg-sky-50 text-sky-800', cancelada: 'bg-red-50 text-red-800', pospuesta: 'bg-amber-50 text-amber-800' };
+const fieldClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-[#152238] outline-none focus:border-[#79529b] focus:ring-2 focus:ring-[#79529b]/15';
+const primary = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[#79529b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#68438a] disabled:opacity-50';
+const secondary = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+const blank = (): Form => ({ sector_id: 0, activity_type_id: 0, activity_at: '', status: 'realizada', municipality: '', street: '', street_number: '', neighborhood: '', liaison: '', description: '', attendees: null, children: null, students: null, attendance_notes: '', agreements: '', contact: '', latitude: null, longitude: null, location_source: '', location_accuracy_m: null, date_override_reason: '', location_override_reason: '' });
+const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fmt = (v: string) => { const d = new Date(v); return Number.isNaN(d.getTime()) ? 'No registrada' : new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' }).format(d); };
+const maps = (lat: number, lon: number) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lon}`)}`;
+function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }) {
+    return <label data-field-error={error ? "true" : undefined} className={`block space-y-1.5 scroll-mt-28 ${error ? "[&_input]:!border-red-500 [&_select]:!border-red-500 [&_textarea]:!border-red-500 [&_input]:!ring-red-200 [&_select]:!ring-red-200 [&_textarea]:!ring-red-200" : ""}`}><span className="block text-xs font-semibold text-slate-700">{label}</span>{children}{error && <span className="block text-xs text-red-700">{error}</span>}</label>;
+}
+function Detail({ label, value }: { label: string; value: ReactNode }) {
+    return <div className="min-w-0"><dt className="text-xs font-semibold text-slate-500">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm text-[#152238]">{value ?? 'No registrado'}</dd></div>;
+}
+function StatusTag({ value }: { value: Status }) { return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${colors[value] ?? 'bg-slate-100 text-slate-700'}`}>{statuses[value] ?? value}</span>; }
+
+export default function Index({ user, activities = [], sectors = [], types = [], municipalities = [], reverseGeocodingEnabled = false, canViewAllActivities = false, canCreateActivities = false, canManualDate = false, canManualLocation = false, canViewContact = false, canViewSettings = false, canManageSettings = false, status }: Props) {
+    const [query, setQuery] = useState('');
+    const [sector, setSector] = useState('');
+    const [type, setType] = useState('');
+    const [state, setState] = useState('');
+    const [ownOnly, setOwnOnly] = useState(false);
+    const [page, setPage] = useState(1);
+    const [menu, setMenu] = useState<number | null>(null);
+    const [modal, setModal] = useState<Modal | null>(null);
+    const [gpsBusy, setGpsBusy] = useState(false);
+    const [gpsError, setGpsError] = useState('');
+    const [gpsNotice, setGpsNotice] = useState('');
+    const gpsToken = useRef(0);
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const form = useForm<Form>(blank());
+    const removal = useForm({ deletion_reason: '' });
+    const busy = form.processing || removal.processing;
+    const filtered = activities.filter(a => (!ownOnly || a.is_own) && (!sector || a.sector_id === Number(sector)) && (!type || a.activity_type_id === Number(type)) && (!state || a.status === state) && norm(`${a.id} ${a.activity_type_name} ${a.sector_name} ${a.description} ${a.owner_name} ${a.municipality} ${a.place} ${a.liaison ?? ''}`).includes(norm(query.trim())));
+    const pages = Math.max(1, Math.ceil(filtered.length / 12));
+    const currentPage = Math.min(page, pages);
+    const visible = filtered.slice((currentPage - 1) * 12, currentPage * 12);
+    const row = modal && 'row' in modal ? modal.row : null;
+    const editing = modal?.mode === 'edit';
+    const creating = modal?.mode === 'create';
+    const changingLocation = form.data.location_source !== '';
+
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (modal && dialog && !dialog.open) dialog.showModal();
+        if (!modal && dialog?.open) dialog.close();
+    }, [modal]);
+    useEffect(() => {
+        const outside = (e: MouseEvent) => { if (!(e.target instanceof Element) || !e.target.closest('[data-activity-menu]')) setMenu(null); };
+        document.addEventListener('click', outside);
+        return () => { document.removeEventListener('click', outside); gpsToken.current++; };
+    }, []);
+    function resetGPS() { gpsToken.current++; setGpsBusy(false); setGpsError(''); setGpsNotice(''); }
+    function open(next: Modal) {
+        if (next.mode === 'create' && !canCreateActivities) return;
+        if (next.mode === 'edit' && !next.row.can_edit) return;
+        if (next.mode === 'delete' && !next.row.can_delete) return;
+        resetGPS(); setMenu(null); form.clearErrors(); removal.clearErrors(); removal.setData('deletion_reason', '');
+        if (next.mode === 'edit') {
+            const a = next.row;
+            form.setData({ ...blank(), sector_id: a.sector_id, activity_type_id: a.activity_type_id, status: a.status, municipality: a.municipality, street: a.street ?? "", street_number: a.street_number ?? "", neighborhood: a.neighborhood ?? "", liaison: a.liaison ?? '', description: a.description, attendees: a.attendees, children: a.children, students: a.students, attendance_notes: a.attendance_notes ?? '', agreements: a.agreements ?? '', contact: canViewContact ? a.contact ?? '' : '' });
+        } else form.setData(blank());
+        setModal(next);
+    }
+    function close() { if (busy) return; resetGPS(); setModal(null); form.clearErrors(); removal.clearErrors(); }
+    function finish() { resetGPS(); setModal(null); form.reset(); removal.reset(); }
+    function requestGPS() {
+        if (!creating && !(editing && canManualLocation)) return;
+        resetGPS();
+        if (!window.isSecureContext || !navigator.geolocation) { setGpsError('La geolocalización requiere HTTPS o localhost y un navegador compatible.'); return; }
+        const token = ++gpsToken.current;
+        setGpsBusy(true);
+        navigator.geolocation.getCurrentPosition(async p => {
+            if (token !== gpsToken.current) return;
+            form.setData(d => ({ ...d, latitude: p.coords.latitude, longitude: p.coords.longitude, location_source: 'gps', location_accuracy_m: p.coords.accuracy }));
+            form.clearErrors('latitude', 'longitude', 'location_source', 'location_accuracy_m');
+            if (!reverseGeocodingEnabled) {
+                setGpsNotice('Coordenadas obtenidas. Completa el domicilio manualmente; la geocodificación inversa no está configurada.');
+                setGpsBusy(false);
+                return;
+            }
+            try {
+                const cookie = document.cookie.split('; ').find(v => v.startsWith('XSRF-TOKEN='));
+                const headers: Record<string, string> = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+                if (cookie) headers['X-XSRF-TOKEN'] = decodeURIComponent(cookie.slice('XSRF-TOKEN='.length));
+                const response = await fetch('/activities/reverse-geocode', { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify({ latitude: p.coords.latitude, longitude: p.coords.longitude }) });
+                if (!response.ok) throw new Error('Geocodificación no disponible');
+                const address: Partial<Record<'street' | 'street_number' | 'neighborhood' | 'municipality', string>> = await response.json();
+                if (token !== gpsToken.current) return;
+                form.setData(d => ({
+                    ...d,
+                    street: d.street === form.data.street && address.street ? address.street.slice(0, 180) : d.street,
+                    street_number: d.street_number === form.data.street_number && address.street_number ? address.street_number.slice(0, 40) : d.street_number,
+                    neighborhood: d.neighborhood === form.data.neighborhood && address.neighborhood ? address.neighborhood.slice(0, 180) : d.neighborhood,
+                    municipality: d.municipality === form.data.municipality && address.municipality && municipalities.includes(address.municipality) ? address.municipality : d.municipality,
+                }));
+                form.clearErrors('street', 'street_number', 'neighborhood', 'municipality');
+                setGpsNotice('Revisa el domicilio sugerido y completa los datos faltantes. © OpenStreetMap contributors.');
+            } catch {
+                if (token === gpsToken.current) setGpsNotice('Coordenadas obtenidas, pero no se pudo consultar el domicilio. Captúralo manualmente.');
+            } finally {
+                if (token === gpsToken.current) setGpsBusy(false);
+            }
+        }, err => {
+            if (token !== gpsToken.current) return;
+            setGpsBusy(false);
+            setGpsError(err.code === 1 ? 'Permite el acceso a la ubicación en tu navegador.' : err.code === 3 ? 'No se obtuvo la ubicación a tiempo. Intenta de nuevo.' : 'No se pudo determinar la ubicación.');
+        }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    }
+    function changeSource(value: Source) {
+        resetGPS();
+        form.setData(d => ({ ...d, location_source: value, latitude: null, longitude: null, location_accuracy_m: null, location_override_reason: '' }));
+    }
+    function focusFirstError() {
+        requestAnimationFrame(() => {
+            const first = dialogRef.current?.querySelector<HTMLElement>('[data-field-error="true"]');
+            if (!first) return;
+            first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const control = first.querySelector<HTMLElement>('input:not([readonly]), select, textarea, button');
+            control?.focus({ preventScroll: true });
+        });
+    }
+    useEffect(() => {
+        if (modal && (Object.keys(form.errors).length || Object.keys(removal.errors).length)) focusFirstError();
+    }, [form.errors, removal.errors, modal]);
+    function submit(e: FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+        if (busy || gpsBusy) return;
+        const options = { preserveScroll: true, onSuccess: finish, onError: focusFirstError };
+        if (modal?.mode === 'delete' && row?.can_delete) {
+            removal.clearErrors();
+            if (!removal.data.deletion_reason.trim()) { removal.setError('deletion_reason', 'Indica el motivo de eliminación.'); return; }
+            removal.delete(`/activities/${row.id}`, options);
+            return;
+        }
+        if (!(creating && canCreateActivities) && !(editing && row?.can_edit)) return;
+        const d = form.data;
+        const errors: Partial<Record<keyof Form, string>> = {};
+        if (!d.sector_id) errors.sector_id = 'Selecciona un sector.';
+        if (!d.activity_type_id) errors.activity_type_id = 'Selecciona un tipo de actividad.';
+        if (!municipalities.includes(d.municipality)) errors.municipality = 'Selecciona un municipio.';
+        if (!d.street.trim()) errors.street = 'Captura la calle.';
+        if (!d.street_number.trim()) errors.street_number = 'Captura el número exterior o S/N.';
+        if (!d.neighborhood.trim()) errors.neighborhood = 'Captura la colonia o localidad.';
+        if (!d.description.trim()) errors.description = 'Captura la descripción.';
+        if (d.attendees === null || !Number.isInteger(d.attendees) || d.attendees < 1 || d.attendees > 4294967295) errors.attendees = 'Registra al menos un asistente (número entero válido).';
+        for (const key of ['children', 'students'] as const) {
+            const n = d[key];
+            if (n !== null && (!Number.isInteger(n) || n < 0 || n > 4294967295)) errors[key] = 'Captura un número entero no negativo.';
+        }
+        if (canManualDate && d.activity_at && !d.date_override_reason.trim()) errors.date_override_reason = 'Indica el motivo de captura manual.';
+        if (creating || changingLocation) {
+            if (!d.location_source) errors.location_source = 'Obtén la ubicación antes de guardar.';
+            else {
+                if (d.latitude === null || !Number.isFinite(d.latitude) || d.latitude < -90 || d.latitude > 90) errors.latitude = 'Latitud inválida.';
+                if (d.longitude === null || !Number.isFinite(d.longitude) || d.longitude < -180 || d.longitude > 180) errors.longitude = 'Longitud inválida.';
+                if (d.location_source === 'gps' && (d.location_accuracy_m === null || !Number.isFinite(d.location_accuracy_m) || d.location_accuracy_m < 0 || d.location_accuracy_m > 99999999.99)) errors.location_accuracy_m = 'Obtén nuevamente la ubicación GPS.';
+                if ((editing || d.location_source === 'manual') && !d.location_override_reason.trim()) errors.location_override_reason = 'Indica el motivo de corrección o captura manual.';
+            }
+        }
+        form.clearErrors();
+        if (Object.keys(errors).length) { form.setError(errors); return; }
+        if (creating) form.post('/activities', options);
+        else if (row?.can_edit) form.put(`/activities/${row.id}`, options);
+    }
+    function selectOptions(options: Option[], current: number) {
+        return options.filter(o => o.is_active || (editing && o.id === current)).map(o => <option key={o.id} value={o.id}>{o.name}{!o.is_active ? ' (inactivo)' : ''}</option>);
+    }
+    function textField(key: 'street' | 'street_number' | 'neighborhood' | 'liaison' | 'contact', label: string, max: number, required = false) {
+        return <Field label={label} error={form.errors[key]}><input className={fieldClass} required={required} maxLength={max} value={form.data[key]} onChange={e => form.setData(key, e.target.value)} /></Field>;
+    }
+    function area(key: 'description' | 'attendance_notes' | 'agreements' | 'date_override_reason' | 'location_override_reason', label: string, max: number, required = false) {
+        return <Field label={label} error={form.errors[key]}><textarea rows={key === 'description' ? 4 : 2} className={fieldClass} required={required} maxLength={max} value={form.data[key]} onChange={e => form.setData(key, e.target.value)} /></Field>;
+    }
+    const errorMessages = Array.from(new Set(Object.values(modal?.mode === 'delete' ? removal.errors : form.errors))).filter(Boolean);
+    return <AppLayout user={user} title="Actividades" canViewSettings={canViewSettings} canManageSettings={canManageSettings}>
+        <Head title="Actividades institucionales" />
+        <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10">
+            <section className="relative overflow-hidden rounded-xl bg-[#152238] px-6 py-9 text-white sm:px-10">
+                <div className="pointer-events-none absolute -right-20 -top-48 h-[480px] w-[480px] rounded-full border border-white/10" />
+                <div className="relative flex flex-wrap items-center justify-between gap-5"><div><p className="text-[10px] font-semibold uppercase tracking-[0.23em] text-[#c4a9e0]">Proximidad social</p><h1 className="mt-3 text-3xl font-bold">Actividades institucionales</h1><p className="mt-3 text-sm text-slate-300">{canViewAllActivities ? 'Consulta y seguimiento de las actividades del personal.' : 'Registro y seguimiento de tus actividades.'}</p></div>{canCreateActivities && <button type="button" className={primary} onClick={() => open({ mode: 'create' })}><Icon name="plus" /> Registrar actividad</button>}</div>
+            </section>
+            {status && <div role="status" className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{status}</div>}
+            <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold text-[#152238]">Registro de actividades</h2><p className="mt-1 text-xs text-slate-500">{filtered.length} de {activities.length} registros disponibles</p></div>{canViewAllActivities && <label className="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={ownOnly} onChange={e => { setOwnOnly(e.target.checked); setPage(1); }} /> Solo mis actividades</label>}</div>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <Field label="Buscar"><input type="search" className={fieldClass} placeholder="Folio, lugar o descripción" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} /></Field>
+                    <Field label="Sector"><select className={fieldClass} value={sector} onChange={e => { setSector(e.target.value); setPage(1); }}><option value="">Todos los sectores</option>{sectors.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+                    <Field label="Tipo de actividad"><select className={fieldClass} value={type} onChange={e => { setType(e.target.value); setPage(1); }}><option value="">Todos los tipos</option>{types.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+                    <Field label="Estado"><select className={fieldClass} value={state} onChange={e => { setState(e.target.value); setPage(1); }}><option value="">Todos los estados</option>{Object.entries(statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+                </div>
+            </section>
+            {visible.length ? <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">{visible.map(a => <article key={a.id} className="relative rounded-xl border border-slate-200 bg-white shadow-sm transition hover:border-[#79529b]/40 hover:shadow-md">
+                <button type="button" onClick={() => open({ mode: 'view', row: a })} className="flex h-full min-h-[240px] w-full flex-col rounded-xl p-5 text-left focus-visible:outline-[#79529b]">
+                    <div className="flex w-full items-center justify-between gap-3 pr-8"><span className="text-xs font-bold text-[#79529b]">FOLIO {String(a.id).padStart(6, '0')}</span><StatusTag value={a.status} /></div>
+                    <h3 className="mt-4 break-words text-lg font-bold text-[#152238]">{a.activity_type_name}</h3><p className="mt-1 text-xs font-semibold text-[#79529b]">{a.sector_name}</p><p className="mt-3 line-clamp-3 break-words text-sm leading-6 text-slate-600">{a.description}</p>
+                    <div className="mt-auto w-full pt-4 text-xs text-slate-500"><div className="flex items-center gap-2 border-t border-slate-100 pt-3"><Icon name="map" className="h-4 w-4 shrink-0" /><span className="truncate">{a.municipality} · {a.place}</span></div><div className="mt-2 flex items-center gap-2"><Icon name="clock" className="h-4 w-4 shrink-0" />{fmt(a.activity_at)}</div><div className="mt-2 flex items-center gap-2"><Icon name="user" className="h-4 w-4 shrink-0" />{a.is_own ? 'Mi actividad' : a.owner_name}</div></div>
+                </button>
+                {(a.can_edit || a.can_delete) && <div data-activity-menu className="absolute right-3 top-3"><button type="button" aria-label={`Acciones de actividad ${a.id}`} aria-expanded={menu === a.id} className="rounded-md px-2 py-1 font-bold text-slate-500 hover:bg-slate-100" onClick={() => setMenu(menu === a.id ? null : a.id)}>⋮</button>{menu === a.id && <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">{a.can_edit && <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => open({ mode: 'edit', row: a })}>Editar</button>}{a.can_delete && <button type="button" className="block w-full rounded px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50" onClick={() => open({ mode: 'delete', row: a })}>Eliminar</button>}</div>}</div>}
+            </article>)}</div> : <div className="mt-6 rounded-xl border border-slate-200 bg-white p-12 text-center"><Icon name="clipboard" className="mx-auto h-12 w-12 text-[#79529b]" /><h2 className="mt-4 font-bold text-[#152238]">{activities.length ? 'No se encontraron actividades' : 'Sin actividades registradas'}</h2><p className="mt-2 text-sm text-slate-500">{activities.length ? 'Modifica los filtros de búsqueda.' : 'Aquí aparecerán los registros que tengas autorización de consultar.'}</p>{canCreateActivities && !activities.length && <button type="button" className={`${primary} mt-5`} onClick={() => open({ mode: 'create' })}>Registrar actividad</button>}</div>}
+            {pages > 1 && <nav aria-label="Paginación de actividades" className="mt-6 flex items-center justify-center gap-4"><button type="button" className={secondary} disabled={currentPage === 1} onClick={() => { setPage(currentPage - 1); setMenu(null); }}>Anterior</button><span className="text-sm text-slate-600">Página {currentPage} de {pages}</span><button type="button" className={secondary} disabled={currentPage === pages} onClick={() => { setPage(currentPage + 1); setMenu(null); }}>Siguiente</button></nav>}
+        </div>
+        <dialog ref={dialogRef} aria-labelledby="activity-dialog-title" onCancel={e => { e.preventDefault(); close(); }} className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-3xl overflow-y-auto rounded-xl border-0 bg-white p-0 text-slate-800 shadow-2xl backdrop:bg-slate-950/60">
+            {modal && <><header className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4 sm:px-7"><div><p className="text-[10px] font-semibold uppercase tracking-wider text-[#79529b]">Actividades institucionales</p><h2 id="activity-dialog-title" className="mt-1 text-xl font-bold text-[#152238]">{creating ? 'Registrar actividad' : editing ? 'Editar actividad' : modal.mode === 'delete' ? 'Eliminar actividad' : `Actividad ${String(row?.id).padStart(6, '0')}`}</h2></div><button type="button" aria-label="Cerrar" disabled={busy} className={secondary} onClick={close}><Icon name="close" /></button></header>
+                {modal.mode === 'view' && row && <div className="space-y-6 p-5 sm:p-7"><div className="flex flex-wrap items-center gap-3"><h3 className="text-xl font-bold text-[#152238]">{row.activity_type_name}</h3><StatusTag value={row.status} /></div><dl className="grid gap-4 sm:grid-cols-2"><Detail label="Sector" value={row.sector_name} /><Detail label="Responsable" value={row.is_own ? 'Mi actividad' : row.owner_name} /><Detail label="Fecha de actividad" value={fmt(row.activity_at)} /><Detail label="Fecha de registro" value={fmt(row.created_at)} /><Detail label="Municipio" value={row.municipality} /><Detail label="Lugar" value={row.place} /><Detail label="Enlace de vinculación" value={row.liaison} /><Detail label="Última actualización" value={fmt(row.updated_at)} /></dl><dl className="space-y-4"><Detail label="Descripción" value={row.description} /><div className="grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-4"><Detail label="Asistentes" value={row.attendees} /><Detail label="Niños" value={row.children} /><Detail label="Alumnos" value={row.students} /></div><Detail label="Observaciones de asistencia" value={row.attendance_notes} /><Detail label="Acuerdos" value={row.agreements} />{canViewContact && <Detail label="Contacto" value={row.contact} />}</dl><section className="rounded-lg border border-slate-200 p-4"><h3 className="font-semibold text-[#152238]">Ubicación registrada</h3>{row.latitude != null && row.longitude != null ? <><p className="mt-2 text-sm">{row.latitude.toFixed(7)}, {row.longitude.toFixed(7)}</p><p className="mt-1 text-xs text-slate-500">{row.location_source === 'manual' ? 'Captura manual' : 'GPS'}{row.location_accuracy_m != null ? ` · Precisión aproximada: ${Math.round(row.location_accuracy_m)} m` : ''}</p><a className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-[#79529b] hover:underline" href={maps(row.latitude, row.longitude)} target="_blank" rel="noopener noreferrer"><Icon name="map" /> Abrir en Google Maps</a></> : <p className="mt-2 text-sm text-slate-500">Sin coordenadas registradas.</p>}</section><div className="flex justify-end gap-3">{row.can_edit && <button type="button" className={primary} onClick={() => open({ mode: 'edit', row })}>Editar actividad</button>}<button type="button" className={secondary} onClick={close}>Cerrar</button></div></div>}
+                {modal.mode !== 'view' && <form noValidate onSubmit={submit} className="space-y-6 p-5 sm:p-7">
+                    {modal.mode === 'delete' ? <><p className="text-sm leading-6 text-slate-600">La actividad dejará de aparecer en el registro, pero se conservará su historial. Indica el motivo de eliminación.</p><Field label="Motivo de eliminación" error={removal.errors.deletion_reason}><textarea className={fieldClass} rows={4} required maxLength={500} value={removal.data.deletion_reason} onChange={e => removal.setData('deletion_reason', e.target.value)} /></Field></> : <>
+                        <fieldset disabled={busy} className="space-y-4 rounded-lg border border-slate-200 p-4"><legend className="text-sm font-bold text-[#152238]">Ubicación geográfica</legend>{editing && row && <p className="text-xs text-slate-500">{row.latitude != null && row.longitude != null ? `Coordenadas actuales: ${row.latitude}, ${row.longitude}.` : 'Sin coordenadas actuales.'} {!canManualLocation ? 'No tienes permiso para modificarlas.' : 'Se conservarán si no seleccionas una nueva ubicación.'}</p>}{(creating || canManualLocation) && <><div data-field-error={form.errors.location_source || form.errors.location_accuracy_m ? "true" : undefined} className={`flex flex-wrap gap-2 ${form.errors.location_source || form.errors.location_accuracy_m ? "rounded-lg border border-red-500 p-2" : ""}`}><button type="button" className={primary} disabled={gpsBusy} onClick={requestGPS}><Icon name="map" />{gpsBusy ? 'Obteniendo ubicación...' : 'Obtener mi ubicación actual'}</button>{canManualLocation && <button type="button" className={secondary} onClick={() => changeSource('manual')}>Captura manual</button>}{editing && changingLocation && <button type="button" className={secondary} onClick={() => changeSource('')}>Conservar ubicación anterior</button>}</div>{gpsNotice && <p role="status" className="text-xs text-slate-600">{gpsNotice}</p>}{gpsError && <p role="alert" className="text-xs text-red-700">{gpsError}</p>}{form.errors.location_source && <p className="text-xs text-red-700">{form.errors.location_source}</p>}{changingLocation && <><div className="grid gap-3 sm:grid-cols-2"><Field label="Latitud *" error={form.errors.latitude}><input className={fieldClass} type="number" min={-90} max={90} step="any" required readOnly={form.data.location_source !== 'manual'} value={form.data.latitude ?? ''} onChange={e => form.setData('latitude', e.target.value === '' ? null : Number(e.target.value))} /></Field><Field label="Longitud *" error={form.errors.longitude}><input className={fieldClass} type="number" min={-180} max={180} step="any" required readOnly={form.data.location_source !== 'manual'} value={form.data.longitude ?? ''} onChange={e => form.setData('longitude', e.target.value === '' ? null : Number(e.target.value))} /></Field></div>{form.data.location_accuracy_m != null && <p className="text-xs text-slate-500">Precisión aproximada: {Math.round(form.data.location_accuracy_m)} m</p>}{form.errors.location_accuracy_m && <p className="text-xs text-red-700">{form.errors.location_accuracy_m}</p>}{form.data.latitude !== null && form.data.longitude !== null && <a href={maps(form.data.latitude, form.data.longitude)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm font-semibold text-[#79529b] hover:underline"><Icon name="map" /> Abrir ubicación en Google Maps</a>}{(editing || form.data.location_source === 'manual') && area('location_override_reason', 'Motivo de la ubicación manual o corrección *', 500, true)}</>}</>}</fieldset>
+                        <fieldset disabled={busy} className="space-y-4"><legend className="mb-3 text-sm font-bold text-[#152238]">Información general</legend><div className="grid gap-4 sm:grid-cols-2"><Field label="Sector *" error={form.errors.sector_id}><select className={fieldClass} required value={form.data.sector_id || ''} onChange={e => form.setData('sector_id', Number(e.target.value))}><option value="">Selecciona un sector</option>{selectOptions(sectors, row?.sector_id ?? 0)}</select></Field><Field label="Tipo de actividad *" error={form.errors.activity_type_id}><select className={fieldClass} required value={form.data.activity_type_id || ''} onChange={e => form.setData('activity_type_id', Number(e.target.value))}><option value="">Selecciona un tipo</option>{selectOptions(types, row?.activity_type_id ?? 0)}</select></Field><Field label="Estado" error={form.errors.status}><select className={fieldClass} value={form.data.status} onChange={e => form.setData('status', e.target.value as Status)}>{Object.entries(statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field><Field label="Municipio *" error={form.errors.municipality}><select className={fieldClass} required value={form.data.municipality} onChange={e => form.setData('municipality', e.target.value)}><option value="">Selecciona un municipio</option>{[...municipalities].sort((a, b) => a.localeCompare(b, 'es')).map(m => <option key={m} value={m}>{m}</option>)}</select></Field></div>{editing && row && !row.street && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Domicilio anterior: {row.place}. Separa los datos antes de guardar.</p>}<div className="grid gap-4 sm:grid-cols-3"><div className="sm:col-span-2">{textField('street', 'Calle *', 180, true)}</div>{textField('street_number', 'Número exterior *', 40, true)}</div>{textField('neighborhood', 'Colonia o localidad *', 180, true)}<p className="text-xs text-slate-500">Si no existe número exterior, escribe S/N.</p>{textField('liaison', 'Enlace de vinculación', 255)}{area('description', 'Descripción de la actividad *', 10000, true)}</fieldset>
+                        <fieldset disabled={busy} className="space-y-4 border-t border-slate-200 pt-4"><legend className="text-sm font-bold text-[#152238]">Fecha y hora</legend><p className="text-xs leading-5 text-slate-500">{editing && row ? `Fecha actual: ${fmt(row.activity_at)}. ` : ''}{canManualDate ? 'Deja el campo vacío para utilizar la hora del servidor al crear o conservar la fecha al editar. Captura manual en horario del centro de México.' : creating ? 'Se asignará automáticamente la fecha y hora del servidor.' : 'La fecha original se conservará.'}</p>{canManualDate && <><Field label="Fecha y hora manual (opcional)" error={form.errors.activity_at}><input type="datetime-local" className={fieldClass} value={form.data.activity_at} onChange={e => form.setData(d => ({ ...d, activity_at: e.target.value, date_override_reason: e.target.value ? d.date_override_reason : '' }))} /></Field>{form.data.activity_at && area('date_override_reason', 'Motivo de captura manual *', 500, true)}</>}</fieldset>
+                        <fieldset disabled={busy} className="space-y-4 border-t border-slate-200 pt-4"><legend className="text-sm font-bold text-[#152238]">Asistencia y acuerdos</legend><div className="grid gap-3 sm:grid-cols-3">{(['attendees', 'children', 'students'] as const).map((key, i) => <Field key={key} label={['Asistentes *', 'Niños', 'Alumnos'][i]} error={form.errors[key]}><input className={fieldClass} type="number" required={key === 'attendees'} min={key === 'attendees' ? 1 : 0} max={4294967295} step={1} value={form.data[key] ?? ''} onChange={e => form.setData(key, e.target.value === '' ? null : Number(e.target.value))} /></Field>)}</div><p className="text-xs text-slate-500">Asistentes: mínimo 1. Niños y alumnos son opcionales; pueden quedar vacíos o tener cero.</p>{area('attendance_notes', 'Observaciones de asistencia', 10000)}{area('agreements', 'Acuerdos', 10000)}{(creating || canViewContact) && textField('contact', 'Contacto (información restringida)', 4000)}</fieldset>
+                    </>}
+                    {errorMessages.length > 0 && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">{errorMessages.map((message, i) => <p key={i}>{message}</p>)}</div>}
+                    <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4"><button type="button" className={secondary} disabled={busy} onClick={close}>Cancelar</button><button type="submit" disabled={busy || gpsBusy} className={modal.mode === 'delete' ? 'rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50' : primary}>{busy ? 'Guardando...' : modal.mode === 'delete' ? 'Eliminar actividad' : 'Guardar actividad'}</button></footer>
+                </form>}
+            </>}
+        </dialog>
+    </AppLayout>;
+}

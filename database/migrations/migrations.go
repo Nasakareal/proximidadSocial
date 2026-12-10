@@ -11,4 +11,12 @@ var All = []db.Migration{
 	{Name: "2026_12_08_234216_create_role_user_table", Run: createRoleUserTable},
 	{Name: "2026_12_08_234223_create_permission_role_table", Run: createPermissionRoleTable},
 	{Name: "2026_12_08_234232_create_audit_logs_table", Run: createAuditLogsTable},
+	{Name: "2026_12_09_000000_enforce_single_user_role", Run: enforceSingleUserRole},
+	{Name: "2026_12_10_024903_create_activity_photos_table", Run: createActivityPhotosTable},
+	{Name: "2026_12_10_024856_create_activities_table", Run: createActivitiesTable},
+	{Name: "2026_12_10_024849_create_activity_types_table", Run: createActivityTypesTable},
+	{Name: "2026_12_10_024844_create_activity_sectors_table", Run: createActivitySectorsTable},
+	{Name: "2026_12_10_025635_seed_activity_catalogs_and_permissions", Run: seedActivityCatalogsAndPermissions},
+	{Name: "2026_12_10_051054_add_address_to_activities_table", Run: addAddressToActivitiesTable},
+	{Name: "2026_12_10_054431_add_legacy_poa_folio_to_activities_table", Run: addLegacyPoaFolioToActivitiesTable},
 }

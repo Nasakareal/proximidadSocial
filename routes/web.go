@@ -8,9 +8,15 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/access"
 	authHandler "app/handlers/auth"
 	"app/handlers/dashboard"
+	"app/handlers/settings"
 	"app/handlers/welcome"
+	"app/handlers/activitycatalogs"
+	"app/handlers/activities"
+
+	usersHandler "app/handlers/users"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -24,6 +30,44 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/dashboard", dashboard.Show).Name("dashboard")
 		route.Post("/logout", authHandler.Logout).Name("logout")
+
+		route.Get("/settings", settings.Index).Name("settings.index")
+
+		route.Post("/activities/reverse-geocode", activities.ReverseGeocode).Name("activities.reverse_geocode")
+
+		// USUARIOS RUTAS
+		route.Get("/settings/users", usersHandler.Index).Name("settings.users.index")
+		route.Post("/settings/users", usersHandler.Store).Name("settings.users.store")
+		route.Put("/settings/users/{id}", usersHandler.Update).Name("settings.users.update")
+		route.Delete("/settings/users/{id}", usersHandler.Destroy).Name("settings.users.destroy")
+
+		// Roles
+		route.Get("/settings/roles", access.RolesIndex).Name("settings.roles.index")
+		route.Post("/settings/roles", access.RolesStore).Name("settings.roles.store")
+		route.Put("/settings/roles/{id}", access.RolesUpdate).Name("settings.roles.update")
+		route.Delete("/settings/roles/{id}", access.RolesDestroy).Name("settings.roles.destroy")
+
+		// Permisos
+		route.Get("/settings/permissions", access.PermissionsIndex).Name("settings.permissions.index")
+		route.Post("/settings/permissions", access.PermissionsStore).Name("settings.permissions.store")
+		route.Put("/settings/permissions/{id}", access.PermissionsUpdate).Name("settings.permissions.update")
+		route.Delete("/settings/permissions/{id}", access.PermissionsDestroy).Name("settings.permissions.destroy")
+
+		//	activity_catalogs
+		route.Get("/settings/activity-catalogs", activitycatalogs.Index).Name("settings.activity_catalogs.index")
+		route.Post("/settings/activity-catalogs/sectors", activitycatalogs.SectorsStore).Name("settings.activity_catalogs.sectors.store")
+		route.Put("/settings/activity-catalogs/sectors/{id}", activitycatalogs.SectorsUpdate).Name("settings.activity_catalogs.sectors.update")
+		route.Delete("/settings/activity-catalogs/sectors/{id}", activitycatalogs.SectorsDestroy).Name("settings.activity_catalogs.sectors.destroy")
+		route.Post("/settings/activity-catalogs/types", activitycatalogs.TypesStore).Name("settings.activity_catalogs.types.store")
+		route.Put("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesUpdate).Name("settings.activity_catalogs.types.update")
+		route.Delete("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesDestroy).Name("settings.activity_catalogs.types.destroy")
+
+
+		//activities
+		route.Get("/activities", activities.Index).Name("activities.index")
+		route.Post("/activities", activities.Store).Name("activities.store")
+		route.Put("/activities/{id}", activities.Update).Name("activities.update")
+		route.Delete("/activities/{id}", activities.Destroy).Name("activities.destroy")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

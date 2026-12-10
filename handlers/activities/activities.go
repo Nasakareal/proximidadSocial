@@ -1,0 +1,598 @@
+package activities
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata"
+	"unicode/utf8"
+
+	"app/models"
+	"app/services"
+	"go.laravel.com/db"
+	"go.laravel.com/inertia"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+const baseURL = "/activities"
+
+var errForbidden = errors.New("accion no autorizada")
+var errHidden = errors.New("actividad no disponible")
+
+type fieldError struct{ field, message string }
+
+func (e *fieldError) Error() string       { return e.message }
+func invalid(field, message string) error { return &fieldError{field, message} }
+
+type access struct {
+	ViewOwn, ViewAll, Create, EditOwn, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings bool
+}
+
+func permissions(ctx context.Context, id int64) (access, error) {
+	var a access
+	for _, p := range []struct {
+		name   string
+		target *bool
+	}{
+		{"actividades.ver", &a.ViewOwn}, {"actividades.ver_todas", &a.ViewAll},
+		{"actividades.crear", &a.Create}, {"actividades.editar", &a.EditOwn}, {"actividades.editar_todas", &a.EditAll},
+		{"actividades.eliminar", &a.Delete}, {"actividades.fecha_manual", &a.ManualDate},
+		{"actividades.ubicacion_manual", &a.ManualLocation}, {"actividades.contacto_ver", &a.ViewContact},
+		{"configuracion.ver", &a.ViewSettings}, {"configuracion.editar", &a.EditSettings},
+	} {
+		allowed, err := services.HasPermission(ctx, id, p.name)
+		if err != nil {
+			return access{}, err
+		}
+		*p.target = allowed
+	}
+	return a, nil
+}
+func (a access) canView(own bool) bool { return a.ViewAll || (own && a.ViewOwn) }
+func (a access) canEdit(own bool) bool { return a.canView(own) && (a.EditAll || (own && a.EditOwn)) }
+
+func authorize(r *web.Request) (*models.User, access, *web.Response) {
+	actor := models.CurrentUser(r)
+	if actor == nil {
+		return nil, access{}, web.Abort(http.StatusUnauthorized)
+	}
+	a, err := permissions(r, actor.ID)
+	if err != nil {
+		return nil, access{}, web.Fail(err)
+	}
+	return actor, a, nil
+}
+
+type CatalogOption struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	IsActive bool   `json:"is_active"`
+}
+
+var municipalities = []string{"Acuitzio", "Aguililla", "Álvaro Obregón", "Angamacutiro", "Angangueo", "Apatzingán", "Aporo", "Aquila", "Ario", "Arteaga", "Briseñas", "Buenavista", "Carácuaro", "Coahuayana", "Coalcomán de Vázquez Pallares", "Coeneo", "Contepec", "Copándaro", "Cotija", "Cuitzeo", "Charapan", "Charo", "Chavinda", "Cherán", "Chilchota", "Chinicuila", "Chucándiro", "Churintzio", "Churumuco", "Ecuandureo", "Epitacio Huerta", "Erongarícuaro", "Gabriel Zamora", "Hidalgo", "La Huacana", "Huandacareo", "Huaniqueo", "Huetamo", "Huiramba", "Indaparapeo", "Irimbo", "Ixtlán", "Jacona", "Jiménez", "Jiquilpan", "Juárez", "Jungapeo", "Lagunillas", "Madero", "Maravatío", "Marcos Castellanos", "Lázaro Cárdenas", "Morelia", "Morelos", "Múgica", "Nahuatzen", "Nocupétaro", "Nuevo Parangaricutiro", "Nuevo Urecho", "Numarán", "Ocampo", "Pajacuarán", "Panindícuaro", "Parácuaro", "Paracho", "Pátzcuaro", "Penjamillo", "Peribán", "La Piedad", "Purépero", "Puruándiro", "Queréndaro", "Quiroga", "Cojumatlán de Régules", "Los Reyes", "Sahuayo", "San Lucas", "Santa Ana Maya", "Salvador Escalante", "Senguio", "Susupuato", "Tacámbaro", "Tancítaro", "Tangamandapio", "Tangancícuaro", "Tanhuato", "Taretan", "Tarímbaro", "Tepalcatepec", "Tingambato", "Tingüindín", "Tiquicheo de Nicolás Romero", "Tlalpujahua", "Tlazazalca", "Tocumbo", "Tumbiscatío", "Turicato", "Tuxpan", "Tuzantla", "Tzintzuntzan", "Tzitzio", "Uruapan", "Venustiano Carranza", "Villamar", "Vista Hermosa", "Yurécuaro", "Zacapu", "Zamora", "Zináparo", "Zinapécuaro", "Ziracuaretiro", "Zitácuaro", "José Sixto Verduzco"}
+
+func validMunicipality(value string) bool {
+	for _, name := range municipalities {
+		if value == name {
+			return true
+		}
+	}
+	return false
+}
+
+type ActivityRow struct {
+	Street            *string  `json:"street"`
+	StreetNumber      *string  `json:"street_number"`
+	Neighborhood      *string  `json:"neighborhood"`
+	ID                int64    `json:"id"`
+	OwnerName         string   `json:"owner_name"`
+	IsOwn             bool     `json:"is_own"`
+	SectorID          int64    `json:"sector_id"`
+	SectorName        string   `json:"sector_name"`
+	ActivityTypeID    int64    `json:"activity_type_id"`
+	ActivityTypeName  string   `json:"activity_type_name"`
+	ActivityAt        string   `json:"activity_at"`
+	Status            string   `json:"status"`
+	Municipality      string   `json:"municipality"`
+	Place             string   `json:"place"`
+	Liaison           *string  `json:"liaison"`
+	Description       string   `json:"description"`
+	Attendees         *int64   `json:"attendees"`
+	Children          *int64   `json:"children"`
+	Students          *int64   `json:"students"`
+	AttendanceNotes   *string  `json:"attendance_notes"`
+	Agreements        *string  `json:"agreements"`
+	Contact           *string  `json:"contact,omitempty"`
+	Latitude          *float64 `json:"latitude"`
+	Longitude         *float64 `json:"longitude"`
+	LocationSource    *string  `json:"location_source"`
+	LocationAccuracyM *float64 `json:"location_accuracy_m"`
+	CreatedAt         string   `json:"created_at"`
+	UpdatedAt         string   `json:"updated_at"`
+	CanEdit           bool     `json:"can_edit"`
+	CanDelete         bool     `json:"can_delete"`
+}
+
+type ActivityForm struct {
+	Street                 string   `json:"street"`
+	StreetNumber           string   `json:"street_number"`
+	Neighborhood           string   `json:"neighborhood"`
+	SectorID               int64    `json:"sector_id"`
+	ActivityTypeID         int64    `json:"activity_type_id"`
+	ActivityAt             string   `json:"activity_at"`
+	Status                 string   `json:"status"`
+	Municipality           string   `json:"municipality"`
+	Place                  string   `json:"place"`
+	Liaison                string   `json:"liaison"`
+	Description            string   `json:"description"`
+	Attendees              *int64   `json:"attendees"`
+	Children               *int64   `json:"children"`
+	Students               *int64   `json:"students"`
+	AttendanceNotes        string   `json:"attendance_notes"`
+	Agreements             string   `json:"agreements"`
+	Contact                string   `json:"contact"`
+	Latitude               *float64 `json:"latitude"`
+	Longitude              *float64 `json:"longitude"`
+	LocationSource         string   `json:"location_source"`
+	LocationAccuracyM      *float64 `json:"location_accuracy_m"`
+	DateOverrideReason     string   `json:"date_override_reason"`
+	LocationOverrideReason string   `json:"location_override_reason"`
+}
+
+func (f *ActivityForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Municipality, rule.Required, rule.Max(120)), rule.Field(&f.Street, rule.Required, rule.Max(180)), rule.Field(&f.StreetNumber, rule.Required, rule.Max(40)), rule.Field(&f.Neighborhood, rule.Required, rule.Max(180)), rule.Field(&f.Description, rule.Required))
+}
+
+type DeleteForm struct {
+	DeletionReason string `json:"deletion_reason"`
+}
+
+func (f *DeleteForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.DeletionReason, rule.Required, rule.Max(500)))
+}
+
+func Index(r *web.Request) *web.Response {
+	actor, a, failure := authorize(r)
+	if failure != nil {
+		return failure
+	}
+	if !a.ViewOwn && !a.ViewAll {
+		return web.Abort(http.StatusForbidden)
+	}
+	rows, err := db.Select[ActivityRow](r, `SELECT a.id,
+ CASE WHEN EXISTS (SELECT 1 FROM role_user ru JOIN roles rr ON rr.id=ru.role_id WHERE ru.user_id=a.user_id AND rr.name='super_admin') THEN 'Cuenta institucional' ELSE u.name END AS owner_name,
+ (a.user_id = ?) AS is_own, a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
+ DATE_FORMAT(a.activity_at, '%Y-%m-%dT%H:%i:%sZ') AS activity_at,
+ a.status, a.municipality, a.place, a.street, a.street_number, a.neighborhood, a.liaison, a.description, a.attendees, a.children, a.students, a.attendance_notes, a.agreements,
+ CASE WHEN ? THEN a.contact ELSE NULL END AS contact,
+ a.latitude, a.longitude, a.location_source, a.location_accuracy_m,
+ DATE_FORMAT(a.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, DATE_FORMAT(a.updated_at, '%Y-%m-%dT%H:%i:%sZ') AS updated_at
+ FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
+ WHERE a.deleted_at IS NULL AND (? OR a.user_id = ?) ORDER BY a.activity_at DESC, a.id DESC`, actor.ID, a.ViewContact, a.ViewAll, actor.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if rows == nil {
+		rows = []ActivityRow{}
+	}
+	for i := range rows {
+		rows[i].CanEdit = a.canEdit(rows[i].IsOwn)
+		rows[i].CanDelete = a.Delete && a.canView(rows[i].IsOwn)
+	}
+	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors ORDER BY name`)
+	if err != nil {
+		return web.Fail(err)
+	}
+	types, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_types ORDER BY name`)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if sectors == nil {
+		sectors = []CatalogOption{}
+	}
+	if types == nil {
+		types = []CatalogOption{}
+	}
+	return inertia.Render("Activities/Index", inertia.Props{
+		"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "reverseGeocodingEnabled": strings.TrimSpace(os.Getenv("ACTIVITY_GEOCODER_URL")) != "",
+		"canViewActivities": a.ViewOwn || a.ViewAll, "canViewAllActivities": a.ViewAll,
+		"canCreateActivities": a.Create && a.canView(true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll,
+		"canDeleteActivities": a.Delete, "canManualDate": a.ManualDate, "canManualLocation": a.ManualLocation,
+		"canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
+	})
+}
+
+func (f *ActivityForm) validate() error {
+	for _, item := range []struct {
+		field    string
+		value    *string
+		max      int
+		required bool
+	}{
+		{"municipality", &f.Municipality, 120, true}, {"street", &f.Street, 180, true}, {"street_number", &f.StreetNumber, 40, true}, {"neighborhood", &f.Neighborhood, 180, true}, {"liaison", &f.Liaison, 255, false},
+		{"description", &f.Description, 10000, true}, {"attendance_notes", &f.AttendanceNotes, 10000, false}, {"agreements", &f.Agreements, 10000, false}, {"contact", &f.Contact, 4000, false},
+	} {
+		*item.value = strings.TrimSpace(*item.value)
+		if item.required && *item.value == "" {
+			return invalid(item.field, "Este campo es obligatorio.")
+		}
+		if utf8.RuneCountInString(*item.value) > item.max {
+			return invalid(item.field, fmt.Sprintf("Máximo %d caracteres.", item.max))
+		}
+	}
+	if !validMunicipality(f.Municipality) {
+		return invalid("municipality", "Selecciona un municipio de Michoacán.")
+	}
+	f.Place = f.Street + " " + f.StreetNumber + ", " + f.Neighborhood
+	if f.Attendees == nil || *f.Attendees < 1 {
+		return invalid("attendees", "Registra al menos un asistente.")
+	}
+	if f.SectorID <= 0 {
+		return invalid("sector_id", "Selecciona un sector.")
+	}
+	if f.ActivityTypeID <= 0 {
+		return invalid("activity_type_id", "Selecciona un tipo de actividad.")
+	}
+	switch f.Status {
+	case "programada", "realizada", "cancelada", "pospuesta":
+	default:
+		return invalid("status", "Selecciona un estado válido.")
+	}
+	for _, item := range []struct {
+		field string
+		value *int64
+	}{{"attendees", f.Attendees}, {"children", f.Children}, {"students", f.Students}} {
+		if item.value != nil && (*item.value < 0 || *item.value > 4294967295) {
+			return invalid(item.field, "La cantidad debe ser un entero no negativo dentro del rango permitido.")
+		}
+	}
+	return nil
+}
+
+func nullable(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func manualDate(f *ActivityForm, a access) (any, any, error) {
+	if !a.ManualDate || strings.TrimSpace(f.ActivityAt) == "" {
+		return nil, nil, nil
+	}
+	zone, err := time.LoadLocation("America/Mexico_City")
+	if err != nil {
+		return nil, nil, err
+	}
+	date, err := time.ParseInLocation("2006-01-02T15:04", strings.TrimSpace(f.ActivityAt), zone)
+	if err != nil || date.Year() < 1000 || date.Year() > 9998 {
+		return nil, nil, invalid("activity_at", "Escribe una fecha y hora válidas.")
+	}
+	reason := strings.TrimSpace(f.DateOverrideReason)
+	if reason == "" || utf8.RuneCountInString(reason) > 500 {
+		return nil, nil, invalid("date_override_reason", "Indica el motivo de la fecha manual (hasta 500 caracteres).")
+	}
+	return date.UTC().Format("2006-01-02 15:04:05.000000"), reason, nil
+}
+
+func location(f *ActivityForm, a access, creating bool) (bool, any, any, any, any, any, error) {
+	if !creating && (!a.ManualLocation || f.LocationSource == "") {
+		return false, nil, nil, nil, nil, nil, nil
+	}
+	if f.LocationSource != "gps" && f.LocationSource != "manual" {
+		return false, nil, nil, nil, nil, nil, invalid("location_source", "Obtén la ubicación de la actividad.")
+	}
+	if f.LocationSource == "manual" && !a.ManualLocation {
+		return false, nil, nil, nil, nil, nil, errForbidden
+	}
+	if f.Latitude == nil || math.IsNaN(*f.Latitude) || math.IsInf(*f.Latitude, 0) || *f.Latitude < -90 || *f.Latitude > 90 {
+		return false, nil, nil, nil, nil, nil, invalid("latitude", "Latitud inválida.")
+	}
+	if f.Longitude == nil || math.IsNaN(*f.Longitude) || math.IsInf(*f.Longitude, 0) || *f.Longitude < -180 || *f.Longitude > 180 {
+		return false, nil, nil, nil, nil, nil, invalid("longitude", "Longitud inválida.")
+	}
+	var accuracy any
+	if f.LocationSource == "gps" {
+		if f.LocationAccuracyM == nil || math.IsNaN(*f.LocationAccuracyM) || math.IsInf(*f.LocationAccuracyM, 0) || *f.LocationAccuracyM < 0 || *f.LocationAccuracyM > 99999999.99 {
+			return false, nil, nil, nil, nil, nil, invalid("location_accuracy_m", "Precisión GPS inválida. Obtén nuevamente la ubicación.")
+		}
+		accuracy = *f.LocationAccuracyM
+	}
+	var reason any
+	if f.LocationSource == "manual" || !creating {
+		text := strings.TrimSpace(f.LocationOverrideReason)
+		if text == "" || utf8.RuneCountInString(text) > 500 {
+			return false, nil, nil, nil, nil, nil, invalid("location_override_reason", "Indica el motivo de la ubicación manual o de su corrección (hasta 500 caracteres).")
+		}
+		reason = text
+	}
+	return true, *f.Latitude, *f.Longitude, f.LocationSource, accuracy, reason, nil
+}
+
+type lockedActivity struct {
+	UserID         int64 `json:"user_id"`
+	SectorID       int64 `json:"sector_id"`
+	ActivityTypeID int64 `json:"activity_type_id"`
+}
+
+func lockActivity(ctx context.Context, id int64) (lockedActivity, error) {
+	return db.SelectOne[lockedActivity](ctx, `SELECT user_id, sector_id, activity_type_id FROM activities WHERE id=? AND deleted_at IS NULL FOR UPDATE`, id)
+}
+
+func checkCatalogs(ctx context.Context, f *ActivityForm, old lockedActivity) error {
+	for _, item := range []struct {
+		table, field string
+		id, previous int64
+	}{{"activity_sectors", "sector_id", f.SectorID, old.SectorID}, {"activity_types", "activity_type_id", f.ActivityTypeID, old.ActivityTypeID}} {
+		active, err := db.SelectOne[int](ctx, `SELECT is_active FROM `+item.table+` WHERE id=? FOR UPDATE`, item.id)
+		if db.IsNotFound(err) {
+			return invalid(item.field, "La opción ya no existe.")
+		}
+		if err != nil {
+			return err
+		}
+		if active != 1 && item.id != item.previous {
+			return invalid(item.field, "Selecciona una opción activa.")
+		}
+	}
+	return nil
+}
+
+func audit(ctx context.Context, r *web.Request, actor *models.User, event string, id int64, description string) error {
+	_, err := db.Exec(ctx, `INSERT INTO audit_logs (user_id, actor_name, event, module, entity_type, entity_id, description, ip_address, created_at) VALUES (?, ?, ?, 'actividades', 'Activity', ?, ?, ?, NOW())`, actor.ID, actor.Name, event, strconv.FormatInt(id, 10), description, r.IP())
+	return err
+}
+
+func failure(err error) *web.Response {
+	var e *fieldError
+	if errors.As(err, &e) {
+		return web.Invalid(e.field, e.message)
+	}
+	if errors.Is(err, errForbidden) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if errors.Is(err, errHidden) || db.IsNotFound(err) {
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.Fail(err)
+}
+
+func Store(r *web.Request) *web.Response  { return save(r, true) }
+func Update(r *web.Request) *web.Response { return save(r, false) }
+
+func save(r *web.Request, creating bool) *web.Response {
+	actor, a, denied := authorize(r)
+	if denied != nil {
+		return denied
+	}
+	if creating && (!a.Create || !a.canView(true)) {
+		return web.Abort(http.StatusForbidden)
+	}
+	if !creating && ((!a.ViewOwn && !a.ViewAll) || (!a.EditOwn && !a.EditAll)) {
+		return web.Abort(http.StatusForbidden)
+	}
+	var id int64
+	var err error
+	if !creating {
+		id, err = r.PathInt("id")
+		if err != nil || id <= 0 {
+			return web.Abort(http.StatusNotFound)
+		}
+	}
+	form, err := r.Validate[ActivityForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := form.validate(); err != nil {
+		return failure(err)
+	}
+	err = db.Transaction(r, func(ctx context.Context) error {
+		a, err := permissions(ctx, actor.ID)
+		if err != nil {
+			return err
+		}
+		var old lockedActivity
+		if creating {
+			if !a.Create || !a.canView(true) {
+				return errForbidden
+			}
+		} else {
+			old, err = lockActivity(ctx, id)
+			if err != nil {
+				return err
+			}
+			own := old.UserID == actor.ID
+			if !a.canView(own) {
+				return errHidden
+			}
+			if !a.canEdit(own) {
+				return errForbidden
+			}
+		}
+		if err := checkCatalogs(ctx, &form, old); err != nil {
+			return err
+		}
+		date, dateReason, err := manualDate(&form, a)
+		if err != nil {
+			return err
+		}
+		changeLocation, lat, lon, source, accuracy, locationReason, err := location(&form, a, creating)
+		if err != nil {
+			return err
+		}
+		if creating {
+			result, err := db.Exec(ctx, `INSERT INTO activities (user_id,sector_id,activity_type_id,activity_at,status,municipality,place,street,street_number,neighborhood,liaison,description,attendees,children,students,attendance_notes,agreements,contact,latitude,longitude,location_source,location_accuracy_m,date_override_reason,location_override_reason,created_at,updated_at)
+   VALUES (?,?,?,COALESCE(?,UTC_TIMESTAMP(6)),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, actor.ID, form.SectorID, form.ActivityTypeID, date, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), nullable(form.Contact), lat, lon, source, accuracy, dateReason, locationReason)
+			if err != nil {
+				return err
+			}
+			id, err = result.LastInsertId()
+			if err != nil {
+				return err
+			}
+			return audit(ctx, r, actor, "actividades.crear", id, fmt.Sprintf("Registro de actividad; fecha manual: %t; origen de ubicación: %s", date != nil, form.LocationSource))
+		}
+		_, err = db.Exec(ctx, `UPDATE activities SET sector_id=?,activity_type_id=?,status=?,municipality=?,place=?,street=?,street_number=?,neighborhood=?,liaison=?,description=?,attendees=?,children=?,students=?,attendance_notes=?,agreements=?,updated_by=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, form.SectorID, form.ActivityTypeID, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), actor.ID, id)
+		if err != nil {
+			return err
+		}
+		if a.ViewContact {
+			_, err = db.Exec(ctx, `UPDATE activities SET contact=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, nullable(form.Contact), id)
+			if err != nil {
+				return err
+			}
+		}
+		if date != nil {
+			_, err = db.Exec(ctx, `UPDATE activities SET activity_at=?,date_override_reason=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, date, dateReason, id)
+			if err != nil {
+				return err
+			}
+		}
+		if changeLocation {
+			_, err = db.Exec(ctx, `UPDATE activities SET latitude=?,longitude=?,location_source=?,location_accuracy_m=?,location_override_reason=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, lat, lon, source, accuracy, locationReason, id)
+			if err != nil {
+				return err
+			}
+		}
+		return audit(ctx, r, actor, "actividades.editar", id, fmt.Sprintf("Actualización de actividad; fecha modificada: %t; ubicación modificada: %t", date != nil, changeLocation))
+	})
+	if err != nil {
+		return failure(err)
+	}
+	r.Session().Flash("status", "Actividad guardada correctamente.")
+	return web.Redirect(baseURL)
+}
+
+func Destroy(r *web.Request) *web.Response {
+	actor, a, denied := authorize(r)
+	if denied != nil {
+		return denied
+	}
+	if !a.Delete || (!a.ViewOwn && !a.ViewAll) {
+		return web.Abort(http.StatusForbidden)
+	}
+	id, err := r.PathInt("id")
+	if err != nil || id <= 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	form, err := r.Validate[DeleteForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	reason := strings.TrimSpace(form.DeletionReason)
+	if reason == "" || utf8.RuneCountInString(reason) > 500 {
+		return web.Invalid("deletion_reason", "Indica el motivo de eliminación (hasta 500 caracteres).")
+	}
+	err = db.Transaction(r, func(ctx context.Context) error {
+		a, err := permissions(ctx, actor.ID)
+		if err != nil {
+			return err
+		}
+		if !a.Delete {
+			return errForbidden
+		}
+		old, err := lockActivity(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !a.canView(old.UserID == actor.ID) {
+			return errHidden
+		}
+		_, err = db.Exec(ctx, `UPDATE activities SET deleted_at=UTC_TIMESTAMP(6),deleted_by=?,deletion_reason=?,updated_at=UTC_TIMESTAMP(6),updated_by=? WHERE id=?`, actor.ID, reason, actor.ID, id)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, r, actor, "actividades.eliminar", id, "Eliminación lógica de actividad")
+	})
+	if err != nil {
+		return failure(err)
+	}
+	r.Session().Flash("status", "Actividad eliminada correctamente.")
+	return web.Redirect(baseURL)
+}
+
+func ReverseGeocode(r *web.Request) *web.Response {
+	_, a, denied := authorize(r)
+	if denied != nil {
+		return denied
+	}
+	if !((a.Create && a.canView(true)) || (a.ManualLocation && ((a.EditOwn && a.canView(true)) || (a.EditAll && (a.ViewOwn || a.ViewAll))))) {
+		return web.Abort(http.StatusForbidden)
+	}
+	endpoint := strings.TrimSpace(os.Getenv("ACTIVITY_GEOCODER_URL"))
+	if endpoint == "" {
+		return web.JSON(map[string]string{"message": "Geocodificación no configurada."}).WithStatus(http.StatusServiceUnavailable)
+	}
+	input, err := r.JSON[struct {
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+	}]()
+	if err != nil || input.Latitude == nil || input.Longitude == nil || math.IsNaN(*input.Latitude) || math.IsNaN(*input.Longitude) || *input.Latitude < -90 || *input.Latitude > 90 || *input.Longitude < -180 || *input.Longitude > 180 {
+		return web.JSON(map[string]string{"message": "Coordenadas inválidas."}).WithStatus(http.StatusBadRequest)
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return web.JSON(map[string]string{"message": "Geocodificación no disponible."}).WithStatus(http.StatusServiceUnavailable)
+	}
+	q := u.Query()
+	q.Set("lat", strconv.FormatFloat(*input.Latitude, 'f', 6, 64))
+	q.Set("lon", strconv.FormatFloat(*input.Longitude, 'f', 6, 64))
+	q.Set("format", "jsonv2")
+	q.Set("addressdetails", "1")
+	q.Set("accept-language", "es")
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(r, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return web.JSON(map[string]string{"message": "Geocodificación no disponible."}).WithStatus(http.StatusServiceUnavailable)
+	}
+	req.Header.Set("User-Agent", "ProximidadSocial/1.0")
+	req.Header.Set("Accept", "application/json")
+	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return web.JSON(map[string]string{"message": "No se pudo consultar el domicilio."}).WithStatus(http.StatusBadGateway)
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Address map[string]string `json:"address"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil {
+		return web.JSON(map[string]string{"message": "No se encontró un domicilio."}).WithStatus(http.StatusBadGateway)
+	}
+	addr := result.Address
+	if addr["country_code"] != "mx" || !(strings.Contains(strings.ToLower(addr["state"]), "michoac") || addr["ISO3166-2-lvl4"] == "MX-MIC") {
+		return web.JSON(map[string]string{"message": "La ubicación no se identificó en Michoacán."}).WithStatus(http.StatusUnprocessableEntity)
+	}
+	pick := func(keys ...string) string {
+		for _, key := range keys {
+			if v := strings.TrimSpace(addr[key]); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	municipality := ""
+	for _, key := range []string{"municipality", "county", "city", "town"} {
+		for _, name := range municipalities {
+			if strings.EqualFold(strings.TrimSpace(addr[key]), name) {
+				municipality = name
+				break
+			}
+		}
+		if municipality != "" {
+			break
+		}
+	}
+	return web.JSON(map[string]string{"street": pick("road", "pedestrian", "footway"), "street_number": pick("house_number"), "neighborhood": pick("neighbourhood", "suburb", "quarter", "residential", "village"), "municipality": municipality})
+}
