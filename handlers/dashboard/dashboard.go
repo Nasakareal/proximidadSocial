@@ -112,7 +112,10 @@ func activityAccess(r *web.Request, userID int64) (bool, bool, error) {
 	return own, all, err
 }
 
-func Show(r *web.Request) *web.Response {
+func Show(r *web.Request) *web.Response    { return show(r, false) }
+func APIShow(r *web.Request) *web.Response { return show(r, true) }
+
+func show(r *web.Request, mobile bool) *web.Response {
 	user := models.CurrentUser(r)
 	if user == nil {
 		return web.Abort(http.StatusUnauthorized)
@@ -136,13 +139,17 @@ func Show(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 	}
-	return inertia.Render("Dashboard", inertia.Props{
+	props := inertia.Props{
 		"user":              user,
 		"canViewSettings":   canViewSettings,
 		"canManageSettings": canManageSettings,
 		"canViewActivities": own || all,
 		"feed":              feed,
-	})
+	}
+	if mobile {
+		return web.JSON(props).WithHeader("Cache-Control", "private, no-store")
+	}
+	return inertia.Render("Dashboard", props)
 }
 
 func Feed(r *web.Request) *web.Response {
@@ -171,5 +178,5 @@ func Feed(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return web.JSON(feed)
+	return web.JSON(feed).WithHeader("Cache-Control", "private, no-store")
 }

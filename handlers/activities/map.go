@@ -41,7 +41,10 @@ type MapResult struct {
 	Limit  int        `json:"limit"`
 }
 
-func MapIndex(r *web.Request) *web.Response {
+func MapIndex(r *web.Request) *web.Response    { return mapIndex(r, false) }
+func APIMapIndex(r *web.Request) *web.Response { return mapIndex(r, true) }
+
+func mapIndex(r *web.Request, mobile bool) *web.Response {
 	actor, a, failure := authorize(r)
 	if failure != nil {
 		return failure
@@ -63,13 +66,17 @@ func MapIndex(r *web.Request) *web.Response {
 	if types == nil {
 		types = []CatalogOption{}
 	}
-	return inertia.Render("Activities/Map", inertia.Props{
+	props := inertia.Props{
 		"user": actor, "canViewActivities": true, "canViewAllActivities": a.ViewAll,
 		"canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
 		"sectors": sectors, "types": types, "municipalities": municipalities,
 		"tileURL":         strings.TrimSpace(os.Getenv("ACTIVITY_MAP_TILE_URL")),
 		"tileAttribution": strings.TrimSpace(os.Getenv("ACTIVITY_MAP_TILE_ATTRIBUTION")),
-	}).WithHeader("Cache-Control", "private, no-store")
+	}
+	if mobile {
+		return web.JSON(props).WithHeader("Cache-Control", "private, no-store")
+	}
+	return inertia.Render("Activities/Map", props).WithHeader("Cache-Control", "private, no-store")
 }
 
 func MapPoints(r *web.Request) *web.Response {

@@ -163,15 +163,8 @@ func (f *DeleteForm) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.DeletionReason, rule.Required, rule.Max(500)))
 }
 
-func Index(r *web.Request) *web.Response {
-	actor, a, failure := authorize(r)
-	if failure != nil {
-		return failure
-	}
-	if !a.ViewOwn && !a.ViewAll {
-		return web.Abort(http.StatusForbidden)
-	}
-	rows, err := db.Select[ActivityRow](r, `SELECT a.id,
+func activityRows(r *web.Request, actor *models.User, a access, id, before int64, mobile bool) ([]ActivityRow, error) {
+	query := `SELECT a.id,
  (SELECT COUNT(*) FROM activity_photos p WHERE p.activity_id=a.id) AS photo_count,
  CASE WHEN EXISTS (SELECT 1 FROM role_user ru JOIN roles rr ON rr.id=ru.role_id WHERE ru.user_id=a.user_id AND rr.name='super_admin') THEN 'Cuenta institucional' ELSE u.name END AS owner_name,
  (a.user_id = ?) AS is_own, a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
@@ -181,9 +174,24 @@ func Index(r *web.Request) *web.Response {
  a.latitude, a.longitude, a.location_source, a.location_accuracy_m,
  DATE_FORMAT(a.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, DATE_FORMAT(a.updated_at, '%Y-%m-%dT%H:%i:%sZ') AS updated_at
  FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
- WHERE a.deleted_at IS NULL AND (? OR a.user_id = ?) ORDER BY a.activity_at DESC, a.id DESC`, actor.ID, a.ViewContact, a.ViewAll, actor.ID)
+ WHERE a.deleted_at IS NULL AND (? OR a.user_id = ?)`
+	args := []any{actor.ID, a.ViewContact, a.ViewAll, actor.ID}
+	if id > 0 {
+		query += ` AND a.id = ?`
+		args = append(args, id)
+	}
+	if before > 0 {
+		query += ` AND a.id < ?`
+		args = append(args, before)
+	}
+	if mobile {
+		query += ` ORDER BY a.id DESC LIMIT 51`
+	} else {
+		query += ` ORDER BY a.activity_at DESC, a.id DESC`
+	}
+	rows, err := db.Select[ActivityRow](r, query, args...)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 	if rows == nil {
 		rows = []ActivityRow{}
@@ -191,6 +199,61 @@ func Index(r *web.Request) *web.Response {
 	for i := range rows {
 		rows[i].CanEdit = a.canEdit(rows[i].IsOwn)
 		rows[i].CanDelete = a.Delete && a.canView(rows[i].IsOwn)
+	}
+	return rows, nil
+}
+
+func APIIndex(r *web.Request) *web.Response { return index(r, true) }
+func Index(r *web.Request) *web.Response    { return index(r, false) }
+
+func APIShow(r *web.Request) *web.Response {
+	actor, a, denied := authorize(r)
+	if denied != nil {
+		return denied
+	}
+	if !a.ViewOwn && !a.ViewAll {
+		return web.Abort(http.StatusForbidden)
+	}
+	id, err := r.PathInt("id")
+	if err != nil || id <= 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	rows, err := activityRows(r, actor, a, id, 0, true)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if len(rows) == 0 {
+		return web.Abort(http.StatusNotFound)
+	}
+	return web.JSON(map[string]any{"activity": rows[0]}).WithHeader("Cache-Control", "private, no-store")
+}
+
+func index(r *web.Request, mobile bool) *web.Response {
+	actor, a, failure := authorize(r)
+	if failure != nil {
+		return failure
+	}
+	if !a.ViewOwn && !a.ViewAll {
+		return web.Abort(http.StatusForbidden)
+	}
+	var before int64
+	if mobile {
+		if value := r.URL.Query().Get("before"); value != "" {
+			var err error
+			before, err = strconv.ParseInt(value, 10, 64)
+			if err != nil || before <= 0 {
+				return web.JSON(map[string]string{"message": "Cursor inválido."}).WithStatus(http.StatusBadRequest)
+			}
+		}
+	}
+	rows, err := activityRows(r, actor, a, 0, before, mobile)
+	if err != nil {
+		return web.Fail(err)
+	}
+	var nextBefore int64
+	if mobile && len(rows) > 50 {
+		rows = rows[:50]
+		nextBefore = rows[len(rows)-1].ID
 	}
 	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors ORDER BY name`)
 	if err != nil {
@@ -206,13 +269,18 @@ func Index(r *web.Request) *web.Response {
 	if types == nil {
 		types = []CatalogOption{}
 	}
-	return inertia.Render("Activities/Index", inertia.Props{
+	props := inertia.Props{
 		"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "reverseGeocodingEnabled": strings.TrimSpace(os.Getenv("ACTIVITY_GEOCODER_URL")) != "",
 		"canViewActivities": a.ViewOwn || a.ViewAll, "canViewAllActivities": a.ViewAll,
 		"canCreateActivities": a.Create && a.canView(true), "canAttachOnCreate": a.canEdit(true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll,
 		"canDeleteActivities": a.Delete, "canManualDate": a.ManualDate, "canManualLocation": a.ManualLocation,
 		"canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
-	})
+	}
+	if mobile {
+		props["next_before"] = nextBefore
+		return web.JSON(props).WithHeader("Cache-Control", "private, no-store")
+	}
+	return inertia.Render("Activities/Index", props)
 }
 
 func (f *ActivityForm) validate() error {
@@ -370,10 +438,12 @@ func failure(err error) *web.Response {
 	return web.Fail(err)
 }
 
-func Store(r *web.Request) *web.Response  { return save(r, true) }
-func Update(r *web.Request) *web.Response { return save(r, false) }
+func Store(r *web.Request) *web.Response     { return save(r, true, false) }
+func Update(r *web.Request) *web.Response    { return save(r, false, false) }
+func APIStore(r *web.Request) *web.Response  { return save(r, true, true) }
+func APIUpdate(r *web.Request) *web.Response { return save(r, false, true) }
 
-func save(r *web.Request, creating bool) *web.Response {
+func save(r *web.Request, creating, mobile bool) *web.Response {
 	actor, a, denied := authorize(r)
 	if denied != nil {
 		return denied
@@ -472,6 +542,13 @@ func save(r *web.Request, creating bool) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	if mobile {
+		status := http.StatusOK
+		if creating {
+			status = http.StatusCreated
+		}
+		return web.JSON(map[string]any{"id": id, "message": "Actividad guardada correctamente."}).WithStatus(status).WithHeader("Cache-Control", "private, no-store")
+	}
 	r.Session().Flash("status", "Actividad guardada correctamente.")
 	if creating {
 		return web.Redirect(baseURL + "?created_activity=" + strconv.FormatInt(id, 10))
@@ -479,7 +556,10 @@ func save(r *web.Request, creating bool) *web.Response {
 	return web.Redirect(baseURL)
 }
 
-func Destroy(r *web.Request) *web.Response {
+func Destroy(r *web.Request) *web.Response    { return destroy(r, false) }
+func APIDestroy(r *web.Request) *web.Response { return destroy(r, true) }
+
+func destroy(r *web.Request, mobile bool) *web.Response {
 	actor, a, denied := authorize(r)
 	if denied != nil {
 		return denied
@@ -522,6 +602,9 @@ func Destroy(r *web.Request) *web.Response {
 	})
 	if err != nil {
 		return failure(err)
+	}
+	if mobile {
+		return web.JSON(map[string]any{"id": id, "message": "Actividad eliminada correctamente."}).WithHeader("Cache-Control", "private, no-store")
 	}
 	r.Session().Flash("status", "Actividad eliminada correctamente.")
 	return web.Redirect(baseURL)

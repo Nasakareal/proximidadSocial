@@ -165,6 +165,15 @@ func revokeRoleSessions(ctx context.Context, roleID int64) error {
 		INNER JOIN role_user ru ON s.user_id = CAST(ru.user_id AS CHAR)
 		WHERE ru.role_id = ?
 	`, roleID)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		UPDATE personal_access_tokens t
+		INNER JOIN role_user ru ON ru.user_id = t.user_id
+		SET t.revoked_at = NOW(), t.updated_at = NOW()
+		WHERE ru.role_id = ? AND t.revoked_at IS NULL
+	`, roleID)
 	return err
 }
 
@@ -184,6 +193,16 @@ func revokePermissionSessions(ctx context.Context, permissionID int64) error {
 		INNER JOIN role_user ru ON s.user_id = CAST(ru.user_id AS CHAR)
 		INNER JOIN permission_role pr ON pr.role_id = ru.role_id
 		WHERE pr.permission_id = ?
+	`, permissionID)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		UPDATE personal_access_tokens t
+		INNER JOIN role_user ru ON ru.user_id = t.user_id
+		INNER JOIN permission_role pr ON pr.role_id = ru.role_id
+		SET t.revoked_at = NOW(), t.updated_at = NOW()
+		WHERE pr.permission_id = ? AND t.revoked_at IS NULL
 	`, permissionID)
 	return err
 }

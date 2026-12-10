@@ -19,4 +19,5 @@ var All = []db.Migration{
 	{Name: "2026_12_10_025635_seed_activity_catalogs_and_permissions", Run: seedActivityCatalogsAndPermissions},
 	{Name: "2026_12_10_051054_add_address_to_activities_table", Run: addAddressToActivitiesTable},
 	{Name: "2026_12_10_054431_add_legacy_poa_folio_to_activities_table", Run: addLegacyPoaFolioToActivitiesTable},
+	{Name: "2026_12_10_223609_create_personal_access_tokens_table", Run: createPersonalAccessTokensTable},
 }

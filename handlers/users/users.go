@@ -596,6 +596,9 @@ func Update(r *web.Request) *web.Response {
 		}
 
 		if revokeSessions {
+			if err := services.RevokeAllMobileTokens(ctx, id); err != nil {
+				return err
+			}
 			_, err = db.Exec(ctx, `UPDATE users SET remember_token = NULL WHERE id = ?`, id)
 			if err != nil {
 				return err
