@@ -83,6 +83,7 @@ const navigation: {
             title: 'Operación',
             items: [
                 { name: 'Actividades', icon: 'clipboard', href: '/activities' },
+                { name: 'Mapa de actividades', icon: 'map', href: '/activities/map' },
             ],
         },
         {

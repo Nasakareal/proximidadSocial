@@ -1,40 +1,42 @@
 import { Head } from '@inertiajs/react';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppLayout, { Icon } from '../layouts/AppLayout';
 import type { User } from '../layouts/AppLayout';
-
-type Category = 'proximidad' | 'prevencion' | 'comunicado';
+import EvidenceCarousel from '../components/EvidenceCarousel';
 
 interface Post {
+    photo_count?: number;
     id: number;
-    author: string;
-    department: string;
-    municipality?: string;
-    category: Category;
+    sector: string;
+    activity_type: string;
+    municipality: string;
+    status: string;
     published_at: string;
-    content: string;
-    images: string[];
+    attendees: number | null;
+    legacy: boolean;
+}
+
+interface FeedPage {
+    posts: Post[];
+    next_cursor: string;
 }
 
 interface Props {
     user: User;
-    posts?: Post[];
+    feed?: FeedPage;
+    canViewActivities?: boolean;
     canViewSettings?: boolean;
     canManageSettings?: boolean;
 }
 
-const categories: Record<Category, string> = {
-    proximidad: 'Proximidad Social',
-    prevencion: 'Prevención',
-    comunicado: 'Comunicado institucional',
-};
+const emptyFeed: FeedPage = { posts: [], next_cursor: '' };
 
-const filters = [
-    { value: 'all', name: 'Todas' },
-    { value: 'proximidad', name: 'Proximidad Social' },
-    { value: 'prevencion', name: 'Prevención' },
-    { value: 'comunicado', name: 'Comunicados' },
-] as const;
+const statuses: Record<string, string> = {
+    realizada: 'Realizada',
+    programada: 'Programada',
+    cancelada: 'Cancelada',
+    pospuesta: 'Pospuesta',
+};
 
 function formatDate(value: string) {
     const date = new Date(value);
@@ -52,94 +54,112 @@ function formatDate(value: string) {
 
 function PostCard({ post }: { post: Post }) {
     return (
-        <article className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-
+        <article className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 230px' }}>
             <div className="p-5 sm:p-6">
-
                 <div className="flex items-start gap-3">
-
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#152238]">
-                        <img
-                            src="/img/proximidad_social_sin_fondo.png"
-                            alt=""
-                            className="h-9 w-9 object-contain"
-                        />
+                        <img src="/img/proximidad_social_sin_fondo.png" alt="" className="h-9 w-9 object-contain" loading="lazy" />
                     </div>
-
                     <div className="min-w-0 flex-1">
-
-                        <h3 className="font-bold text-[#152238]">
-                            {post.author}
-                        </h3>
-
-                        <p className="mt-0.5 text-xs text-slate-500">
-                            {post.department}
-                        </p>
-
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-
+                        <h3 className="font-bold text-[#152238]">Proximidad Social</h3>
+                        <p className="mt-0.5 text-xs text-slate-500">{post.legacy ? 'Registro histórico · POA' : 'Actividad institucional'}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                             <Icon name="clock" className="h-3.5 w-3.5" />
-
                             <span>{formatDate(post.published_at)}</span>
-
-                            {post.municipality && (
-                                <>
-                                    <span>·</span>
-                                    <Icon name="map" className="h-3.5 w-3.5" />
-                                    <span>{post.municipality}</span>
-                                </>
-                            )}
-
+                            <span>·</span>
+                            <Icon name="map" className="h-3.5 w-3.5" />
+                            <span>{post.municipality}</span>
                         </div>
-
                     </div>
-
-                    <span className="rounded-md bg-[#79529b]/10 px-2.5 py-1.5 text-[10px] font-semibold text-[#79529b]">
-                        {categories[post.category]}
-                    </span>
-
+                    <span className="rounded-md bg-[#79529b]/10 px-2.5 py-1.5 text-[10px] font-semibold text-[#79529b]">{statuses[post.status] ?? post.status}</span>
                 </div>
-
-                <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-slate-700">
-                    {post.content}
-                </p>
-
+                <h4 className="mt-5 text-lg font-bold text-[#152238]">{post.activity_type}</h4>
+                <p className="mt-2 text-sm leading-7 text-slate-600">Sector {post.sector.toLocaleLowerCase('es-MX')} · {post.municipality}</p>
+                {(post.photo_count ?? 0) > 0 && <div className="mt-4"><EvidenceCarousel key={`${post.id}-${post.photo_count}`} activityId={post.id} count={post.photo_count ?? 0} /></div>}
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500">
+                    <Icon name="users" className="h-4 w-4 text-[#79529b]" />
+                    {post.attendees === null ? 'Asistencia no registrada' : `${post.attendees.toLocaleString('es-MX')} ${post.attendees === 1 ? 'asistente registrado' : 'asistentes registrados'}`}
+                </div>
             </div>
-
-            {post.images.length > 0 && (
-                <div className={`grid gap-1 bg-slate-100 ${post.images.length === 1
-                    ? 'grid-cols-1'
-                    : 'grid-cols-2'
-                    }`}>
-
-                    {post.images.map((image, index) => (
-                        <img
-                            key={`${image}-${index}`}
-                            src={image}
-                            alt={`Evidencia institucional ${index + 1}`}
-                            loading="lazy"
-                            className="max-h-[450px] w-full object-cover"
-                        />
-                    ))}
-
-                </div>
-            )}
-
         </article>
     );
 }
 
 export default function Dashboard({
     user,
-    posts = [],
+    feed = emptyFeed,
+    canViewActivities = false,
     canManageSettings = false,
     canViewSettings = false,
 }: Props) {
-    const [filter, setFilter] = useState<string>('all');
+    const [posts, setPosts] = useState(feed.posts);
+    const [cursor, setCursor] = useState(feed.next_cursor);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const [denied, setDenied] = useState(false);
+    const sentinel = useRef<HTMLDivElement>(null);
+    const request = useRef<AbortController | null>(null);
 
-    const filteredPosts = posts.filter(post => (
-        filter === 'all' || post.category === filter
-    ));
+    useEffect(() => {
+        request.current?.abort();
+        request.current = null;
+        setPosts(feed.posts);
+        setCursor(feed.next_cursor);
+        setLoading(false);
+        setError('');
+        setDenied(false);
+        return () => { request.current?.abort(); request.current = null; };
+    }, [feed, user.id, canViewActivities]);
+
+    const load = useCallback(async (refresh = false) => {
+        if (!canViewActivities || denied || request.current || (!refresh && !cursor)) return;
+        const controller = new AbortController();
+        request.current = controller;
+        setLoading(true);
+        setError('');
+        try {
+            const cookie = document.cookie.split('; ').find(value => value.startsWith('XSRF-TOKEN='));
+            const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+            if (cookie) headers['X-XSRF-TOKEN'] = decodeURIComponent(cookie.slice('XSRF-TOKEN='.length));
+            const response = await fetch('/dashboard/feed', {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store', headers,
+                body: JSON.stringify({ cursor: refresh ? '' : cursor }), signal: controller.signal,
+            });
+            if (request.current !== controller) return;
+            if (response.status === 401 || response.status === 403 || response.redirected) {
+                setPosts([]);
+                setCursor('');
+                setDenied(true);
+                return;
+            }
+            if (!response.ok) throw new Error('No fue posible cargar las publicaciones.');
+            const page: FeedPage = await response.json();
+            if (request.current !== controller) return;
+            if (!Array.isArray(page.posts) || typeof page.next_cursor !== 'string') throw new Error('Respuesta inválida.');
+            if (refresh) setPosts(page.posts);
+            else setPosts(previous => {
+                const ids = new Set(previous.map(post => post.id));
+                return [...previous, ...page.posts.filter(post => !ids.has(post.id))];
+            });
+            setCursor(page.next_cursor === cursor && !refresh ? '' : page.next_cursor);
+        } catch {
+            if (!controller.signal.aborted && request.current === controller) setError('No fue posible cargar las publicaciones. Intenta nuevamente.');
+        } finally {
+            if (request.current === controller) {
+                request.current = null;
+                setLoading(false);
+            }
+        }
+    }, [canViewActivities, cursor, denied]);
+
+    useEffect(() => {
+        if (!canViewActivities || denied || !cursor || loading || error || !sentinel.current || typeof IntersectionObserver === 'undefined') return;
+        const observer = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) void load();
+        }, { rootMargin: '0px 0px 240px 0px' });
+        observer.observe(sentinel.current);
+        return () => observer.disconnect();
+    }, [canViewActivities, denied, cursor, loading, error, load]);
 
     return (
         <AppLayout
@@ -223,7 +243,7 @@ export default function Dashboard({
                                 </h2>
 
                                 <p className="mt-1 text-xs text-slate-500">
-                                    Publicaciones y novedades institucionales
+                                    Actividades registradas en la plataforma
                                 </p>
 
                             </div>
@@ -232,53 +252,38 @@ export default function Dashboard({
 
                         </div>
 
-                        {posts.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
-
-                                {filters.map(item => (
-                                    <button
-                                        key={item.value}
-                                        type="button"
-                                        onClick={() => setFilter(item.value)}
-                                        className={`rounded-full border px-4 py-2 text-xs font-semibold transition ${filter === item.value
-                                            ? 'border-[#79529b] bg-[#79529b] text-white'
-                                            : 'border-slate-200 bg-white text-slate-500 hover:border-[#79529b]'
-                                            }`}
-                                    >
-                                        {item.name}
-                                    </button>
-                                ))}
-
+                        {canViewActivities && !denied && (
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="text-xs text-slate-500">Más recientes primero</span>
+                                <button type="button" disabled={loading} onClick={() => void load(true)} className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#79529b] hover:border-[#79529b] disabled:opacity-50">Actualizar</button>
                             </div>
                         )}
-
-                        {filteredPosts.length === 0 ? (
+                        {!canViewActivities || denied ? (
                             <div className="rounded-xl border border-slate-200 bg-white px-8 py-16 text-center shadow-sm">
-
-                                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#79529b]/10">
-
-                                    <Icon
-                                        name="clipboard"
-                                        className="h-9 w-9 text-[#79529b]"
-                                    />
-
-                                </div>
-
-                                <h3 className="mt-6 text-lg font-bold">
-                                    {posts.length === 0 ? 'Aún no hay publicaciones' : 'No hay publicaciones en esta categoría'}
-                                </h3>
-
-                                <p className="mx-auto mt-3 max-w-sm text-sm leading-7 text-slate-500">
-                                    {posts.length === 0
-                                        ? 'No hay publicaciones disponibles para mostrar.'
-                                        : 'Selecciona otra categoría para consultar las publicaciones.'}
-                                </p>
-
+                                <Icon name="lock" className="mx-auto h-10 w-10 text-[#79529b]" />
+                                <h3 className="mt-5 text-lg font-bold">Publicaciones restringidas</h3>
+                                <p className="mt-3 text-sm text-slate-500">No tienes acceso al feed de actividades. Si cambió tu sesión, vuelve a cargar la página.</p>
                             </div>
                         ) : (
-                            filteredPosts.map(post => (
-                                <PostCard key={post.id} post={post} />
-                            ))
+                            <>
+                                {posts.length === 0 && !loading && !error && (
+                                    <div className="rounded-xl border border-slate-200 bg-white px-8 py-16 text-center shadow-sm">
+                                        <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#79529b]/10">
+                                            <Icon name="clipboard" className="h-9 w-9 text-[#79529b]" />
+                                        </div>
+                                        <h3 className="mt-6 text-lg font-bold">Aún no hay publicaciones</h3>
+                                        <p className="mt-3 text-sm text-slate-500">No hay actividades disponibles para mostrar.</p>
+                                    </div>
+                                )}
+                                {posts.map(post => <PostCard key={post.id} post={post} />)}
+                                {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+                                {cursor && (
+                                    <div ref={sentinel} className="py-4 text-center">
+                                        <button type="button" disabled={loading} onClick={() => void load()} className="rounded-lg border border-slate-200 bg-white px-5 py-3 text-xs font-semibold text-[#79529b] hover:border-[#79529b] disabled:opacity-50" aria-live="polite">{loading ? 'Cargando publicaciones…' : error ? 'Reintentar' : 'Cargar más publicaciones'}</button>
+                                    </div>
+                                )}
+                                {!cursor && posts.length > 0 && !loading && <p className="py-5 text-center text-xs text-slate-500">Estás al día con las publicaciones disponibles.</p>}
+                            </>
                         )}
 
                     </section>

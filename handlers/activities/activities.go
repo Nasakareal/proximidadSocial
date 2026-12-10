@@ -92,6 +92,7 @@ func validMunicipality(value string) bool {
 }
 
 type ActivityRow struct {
+	PhotoCount        int64    `json:"photo_count"`
 	Street            *string  `json:"street"`
 	StreetNumber      *string  `json:"street_number"`
 	Neighborhood      *string  `json:"neighborhood"`
@@ -171,6 +172,7 @@ func Index(r *web.Request) *web.Response {
 		return web.Abort(http.StatusForbidden)
 	}
 	rows, err := db.Select[ActivityRow](r, `SELECT a.id,
+ (SELECT COUNT(*) FROM activity_photos p WHERE p.activity_id=a.id) AS photo_count,
  CASE WHEN EXISTS (SELECT 1 FROM role_user ru JOIN roles rr ON rr.id=ru.role_id WHERE ru.user_id=a.user_id AND rr.name='super_admin') THEN 'Cuenta institucional' ELSE u.name END AS owner_name,
  (a.user_id = ?) AS is_own, a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
  DATE_FORMAT(a.activity_at, '%Y-%m-%dT%H:%i:%sZ') AS activity_at,
@@ -207,7 +209,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("Activities/Index", inertia.Props{
 		"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "reverseGeocodingEnabled": strings.TrimSpace(os.Getenv("ACTIVITY_GEOCODER_URL")) != "",
 		"canViewActivities": a.ViewOwn || a.ViewAll, "canViewAllActivities": a.ViewAll,
-		"canCreateActivities": a.Create && a.canView(true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll,
+		"canCreateActivities": a.Create && a.canView(true), "canAttachOnCreate": a.canEdit(true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll,
 		"canDeleteActivities": a.Delete, "canManualDate": a.ManualDate, "canManualLocation": a.ManualLocation,
 		"canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
 	})
@@ -471,6 +473,9 @@ func save(r *web.Request, creating bool) *web.Response {
 		return failure(err)
 	}
 	r.Session().Flash("status", "Actividad guardada correctamente.")
+	if creating {
+		return web.Redirect(baseURL + "?created_activity=" + strconv.FormatInt(id, 10))
+	}
 	return web.Redirect(baseURL)
 }
 

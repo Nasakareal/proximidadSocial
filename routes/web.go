@@ -68,6 +68,14 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/activities", activities.Store).Name("activities.store")
 		route.Put("/activities/{id}", activities.Update).Name("activities.update")
 		route.Delete("/activities/{id}", activities.Destroy).Name("activities.destroy")
+		route.Get("/activities/{id}/photos", activities.PhotosIndex).Name("activities.photos.index")
+		route.Post("/activities/{id}/photos", activities.PhotoStore).Name("activities.photos.store")
+		route.Get("/activities/{id}/photos/{photo}", activities.PhotoShow).Name("activities.photos.show")
+
+		//mapa activities
+		route.Post("/dashboard/feed", dashboard.Feed).Name("dashboard.feed")
+		route.Get("/activities/map", activities.MapIndex).Name("activities.map")
+		route.Get("/activities/map/points", activities.MapPoints).Name("activities.map.points")
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {
