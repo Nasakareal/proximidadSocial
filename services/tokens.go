@@ -104,6 +104,10 @@ func CreateMobileToken(
 		INNER JOIN roles r ON r.id = ru.role_id
 		WHERE u.id = ?
 		AND r.is_active = 1
+		AND (r.name <> 'beta_tester' OR EXISTS (
+			SELECT 1 FROM beta_testers bt
+			WHERE bt.user_id=u.id AND bt.is_active=1 AND bt.expires_at > NOW()
+		))
 	`,
 		device.Name,
 		HashToken(token),
@@ -154,6 +158,10 @@ func AuthenticateMobileToken(
 		AND t.revoked_at IS NULL
 		AND t.expires_at > NOW()
 		AND r.is_active = 1
+		AND (r.name <> 'beta_tester' OR EXISTS (
+			SELECT 1 FROM beta_testers bt
+			WHERE bt.user_id=u.id AND bt.is_active=1 AND bt.expires_at > NOW()
+		))
 		LIMIT 1
 	`, HashToken(token))
 

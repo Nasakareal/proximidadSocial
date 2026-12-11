@@ -226,6 +226,7 @@ func Me(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	demoMode := role.Name == services.BetaTesterRole
 
 	permissions, err := db.Select[PermissionRow](r, `
 		SELECT DISTINCT p.name
@@ -261,6 +262,8 @@ func Me(r *web.Request) *web.Response {
 		},
 		"role":        role,
 		"super_admin": superAdmin,
+		"demo_mode":   demoMode,
+		"demo_label":  map[bool]string{true: "MODO DE PRUEBAS", false: ""}[demoMode],
 		"permissions": names,
 	}, http.StatusOK)
 }

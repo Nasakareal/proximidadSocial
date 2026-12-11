@@ -343,7 +343,7 @@ func index(r *web.Request, roles bool) *web.Response {
 					WHERE ru.role_id = r.id
 				) AS assigned_count
 			FROM roles r
-			WHERE r.name <> 'super_admin'
+			WHERE r.name NOT IN ('super_admin','beta_tester')
 			ORDER BY r.display_name
 		`)
 
@@ -355,7 +355,7 @@ func index(r *web.Request, roles bool) *web.Response {
 			SELECT pr.role_id, pr.permission_id
 			FROM permission_role pr
 			INNER JOIN roles r ON r.id = pr.role_id
-			WHERE r.name <> 'super_admin'
+			WHERE r.name NOT IN ('super_admin','beta_tester')
 		`)
 
 		if err != nil {

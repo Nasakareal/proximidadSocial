@@ -12,9 +12,11 @@ import (
 	"app/handlers/activities"
 	"app/handlers/activitycatalogs"
 	authHandler "app/handlers/auth"
+	"app/handlers/betatesters"
 	"app/handlers/dashboard"
 	"app/handlers/settings"
 	"app/handlers/welcome"
+	"app/middleware"
 
 	usersHandler "app/handlers/users"
 )
@@ -28,11 +30,16 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/login", authHandler.Login).Name("login.store")
 	})
 
-	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
+	route.Middleware(auth.Authenticate{}, middleware.BlockBetaWeb()).Group(func(route *routing.Router) {
 		route.Get("/dashboard", dashboard.Show).Name("dashboard")
 		route.Post("/logout", authHandler.Logout).Name("logout")
 
 		route.Get("/settings", settings.Index).Name("settings.index")
+		route.Get("/settings/beta-testers", betatesters.Index).Name("settings.beta_testers.index")
+		route.Post("/settings/beta-testers", betatesters.Store).Name("settings.beta_testers.store")
+		route.Put("/settings/beta-testers/{id}", betatesters.Update).Name("settings.beta_testers.update")
+		route.Delete("/settings/beta-testers/{id}", betatesters.Destroy).Name("settings.beta_testers.destroy")
+		route.Delete("/settings/beta-testers/{id}/records", betatesters.Clean).Name("settings.beta_testers.clean")
 
 		route.Post("/activities/reverse-geocode", activities.ReverseGeocode).Name("activities.reverse_geocode")
 

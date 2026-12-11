@@ -60,7 +60,7 @@ func decodeCursor(value string) (*feedCursor, error) {
 	return &c, nil
 }
 
-func loadFeed(r *web.Request, userID int64, viewAll bool, cursor *feedCursor) (FeedPage, error) {
+func loadFeed(r *web.Request, userID int64, viewAll, beta bool, cursor *feedCursor) (FeedPage, error) {
 	result := FeedPage{Posts: []FeedPost{}}
 	query := `SELECT a.id, s.name AS sector, t.name AS activity_type, a.municipality, a.status,
  DATE_FORMAT(a.activity_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS published_at,
@@ -69,8 +69,8 @@ func loadFeed(r *web.Request, userID int64, viewAll bool, cursor *feedCursor) (F
  FROM activities a
  JOIN activity_sectors s ON s.id = a.sector_id
  JOIN activity_types t ON t.id = a.activity_type_id
- WHERE a.deleted_at IS NULL`
-	args := []any{}
+ WHERE a.deleted_at IS NULL AND a.is_test=?`
+	args := []any{beta}
 	if !viewAll {
 		query += ` AND a.user_id = ?`
 		args = append(args, userID)
@@ -103,13 +103,20 @@ func loadFeed(r *web.Request, userID int64, viewAll bool, cursor *feedCursor) (F
 	return result, nil
 }
 
-func activityAccess(r *web.Request, userID int64) (bool, bool, error) {
+func activityAccess(r *web.Request, userID int64) (bool, bool, bool, error) {
 	own, err := services.HasPermission(r, userID, "actividades.ver")
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	all, err := services.HasPermission(r, userID, "actividades.ver_todas")
-	return own, all, err
+	if err != nil {
+		return false, false, false, err
+	}
+	beta, err := services.IsBetaTester(r, userID)
+	if beta {
+		all = false
+	}
+	return own, all, beta, err
 }
 
 func Show(r *web.Request) *web.Response    { return show(r, false) }
@@ -128,13 +135,13 @@ func show(r *web.Request, mobile bool) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	own, all, err := activityAccess(r, user.ID)
+	own, all, beta, err := activityAccess(r, user.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
 	feed := FeedPage{Posts: []FeedPost{}}
 	if own || all {
-		feed, err = loadFeed(r, user.ID, all, nil)
+		feed, err = loadFeed(r, user.ID, all, beta, nil)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -145,6 +152,8 @@ func show(r *web.Request, mobile bool) *web.Response {
 		"canManageSettings": canManageSettings,
 		"canViewActivities": own || all,
 		"feed":              feed,
+		"demo_mode":         beta,
+		"demo_label":        map[bool]string{true: "MODO DE PRUEBAS", false: ""}[beta],
 	}
 	if mobile {
 		return web.JSON(props).WithHeader("Cache-Control", "private, no-store")
@@ -157,7 +166,7 @@ func Feed(r *web.Request) *web.Response {
 	if user == nil {
 		return web.Abort(http.StatusUnauthorized)
 	}
-	own, all, err := activityAccess(r, user.ID)
+	own, all, beta, err := activityAccess(r, user.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -174,7 +183,7 @@ func Feed(r *web.Request) *web.Response {
 	if err != nil {
 		return web.JSON(map[string]string{"message": "Cursor inválido."}).WithStatus(http.StatusBadRequest)
 	}
-	feed, err := loadFeed(r, user.ID, all, cursor)
+	feed, err := loadFeed(r, user.ID, all, beta, cursor)
 	if err != nil {
 		return web.Fail(err)
 	}

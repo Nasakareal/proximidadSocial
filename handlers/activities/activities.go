@@ -20,6 +20,7 @@ import (
 	"app/services"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
+	"go.laravel.com/rate"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
@@ -37,10 +38,25 @@ func invalid(field, message string) error { return &fieldError{field, message} }
 
 type access struct {
 	ViewOwn, ViewAll, Create, EditOwn, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings bool
+	Beta                                                                                                                    bool
+	ActivityLimit                                                                                                           int64
+	StorageLimitBytes                                                                                                       int64
 }
 
 func permissions(ctx context.Context, id int64) (access, error) {
 	var a access
+	tester, err := services.BetaTesterForUser(ctx, id)
+	if err != nil {
+		return access{}, err
+	}
+	if tester != nil {
+		if _, err := services.ActiveBetaTester(ctx, id); err != nil {
+			return access{}, err
+		}
+		a.Beta = true
+		a.ActivityLimit = tester.ActivityLimit
+		a.StorageLimitBytes = tester.StorageLimitBytes
+	}
 	for _, p := range []struct {
 		name   string
 		target *bool
@@ -57,6 +73,12 @@ func permissions(ctx context.Context, id int64) (access, error) {
 		}
 		*p.target = allowed
 	}
+	if a.Beta {
+		a.ViewAll = false
+		a.EditAll = false
+		a.ViewSettings = false
+		a.EditSettings = false
+	}
 	return a, nil
 }
 func (a access) canView(own bool) bool { return a.ViewAll || (own && a.ViewOwn) }
@@ -70,6 +92,11 @@ func authorize(r *web.Request) (*models.User, access, *web.Response) {
 	a, err := permissions(r, actor.ID)
 	if err != nil {
 		return nil, access{}, web.Fail(err)
+	}
+	if a.Beta {
+		if _, err := rate.Attempt(r, "beta-api:"+strconv.FormatInt(actor.ID, 10), rate.PerMinute(120)); err != nil {
+			return nil, access{}, web.Fail(err)
+		}
 	}
 	return actor, a, nil
 }
@@ -174,8 +201,8 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
  a.latitude, a.longitude, a.location_source, a.location_accuracy_m,
  DATE_FORMAT(a.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, DATE_FORMAT(a.updated_at, '%Y-%m-%dT%H:%i:%sZ') AS updated_at
  FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
- WHERE a.deleted_at IS NULL AND (? OR a.user_id = ?)`
-	args := []any{actor.ID, a.ViewContact, a.ViewAll, actor.ID}
+ WHERE a.deleted_at IS NULL AND a.is_test=? AND (? OR a.user_id = ?)`
+	args := []any{actor.ID, a.ViewContact, a.Beta, a.ViewAll, actor.ID}
 	if id > 0 {
 		query += ` AND a.id = ?`
 		args = append(args, id)
@@ -255,11 +282,11 @@ func index(r *web.Request, mobile bool) *web.Response {
 		rows = rows[:50]
 		nextBefore = rows[len(rows)-1].ID
 	}
-	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors ORDER BY name`)
+	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors WHERE is_test=? ORDER BY name`, a.Beta)
 	if err != nil {
 		return web.Fail(err)
 	}
-	types, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_types ORDER BY name`)
+	types, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_types WHERE is_test=? ORDER BY name`, a.Beta)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -394,18 +421,19 @@ type lockedActivity struct {
 	UserID         int64 `json:"user_id"`
 	SectorID       int64 `json:"sector_id"`
 	ActivityTypeID int64 `json:"activity_type_id"`
+	IsTest         bool  `json:"is_test"`
 }
 
-func lockActivity(ctx context.Context, id int64) (lockedActivity, error) {
-	return db.SelectOne[lockedActivity](ctx, `SELECT user_id, sector_id, activity_type_id FROM activities WHERE id=? AND deleted_at IS NULL FOR UPDATE`, id)
+func lockActivity(ctx context.Context, id, userID int64, a access) (lockedActivity, error) {
+	return db.SelectOne[lockedActivity](ctx, `SELECT user_id, sector_id, activity_type_id, is_test FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?) FOR UPDATE`, id, a.Beta, a.Beta, userID)
 }
 
-func checkCatalogs(ctx context.Context, f *ActivityForm, old lockedActivity) error {
+func checkCatalogs(ctx context.Context, f *ActivityForm, old lockedActivity, beta bool) error {
 	for _, item := range []struct {
 		table, field string
 		id, previous int64
 	}{{"activity_sectors", "sector_id", f.SectorID, old.SectorID}, {"activity_types", "activity_type_id", f.ActivityTypeID, old.ActivityTypeID}} {
-		active, err := db.SelectOne[int](ctx, `SELECT is_active FROM `+item.table+` WHERE id=? FOR UPDATE`, item.id)
+		active, err := db.SelectOne[int](ctx, `SELECT is_active FROM `+item.table+` WHERE id=? AND is_test=? FOR UPDATE`, item.id, beta)
 		if db.IsNotFound(err) {
 			return invalid(item.field, "La opción ya no existe.")
 		}
@@ -479,8 +507,20 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 			if !a.Create || !a.canView(true) {
 				return errForbidden
 			}
+			if a.Beta {
+				if _, err := db.SelectOne[int64](ctx, `SELECT user_id FROM beta_testers WHERE user_id=? AND is_active=1 AND expires_at>NOW() FOR UPDATE`, actor.ID); err != nil {
+					return err
+				}
+				count, err := db.SelectOne[int64](ctx, `SELECT COUNT(*) FROM activities WHERE user_id=? AND is_test=1 AND deleted_at IS NULL FOR UPDATE`, actor.ID)
+				if err != nil {
+					return err
+				}
+				if count >= a.ActivityLimit {
+					return invalid("activity_limit", "Alcanzaste el límite de actividades de prueba.")
+				}
+			}
 		} else {
-			old, err = lockActivity(ctx, id)
+			old, err = lockActivity(ctx, id, actor.ID, a)
 			if err != nil {
 				return err
 			}
@@ -492,20 +532,20 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 				return errForbidden
 			}
 		}
-		if err := checkCatalogs(ctx, &form, old); err != nil {
+		if err := checkCatalogs(ctx, &form, old, a.Beta); err != nil {
 			return err
 		}
 		date, dateReason, err := manualDate(&form, a)
 		if err != nil {
 			return err
 		}
-		changeLocation, lat, lon, source, accuracy, locationReason, err := location(&form, a, creating)
+		changeLocation, lat, lon, source, accuracy, locationReason, err := location(&form, a, creating && !a.Beta)
 		if err != nil {
 			return err
 		}
 		if creating {
-			result, err := db.Exec(ctx, `INSERT INTO activities (user_id,sector_id,activity_type_id,activity_at,status,municipality,place,street,street_number,neighborhood,liaison,description,attendees,children,students,attendance_notes,agreements,contact,latitude,longitude,location_source,location_accuracy_m,date_override_reason,location_override_reason,created_at,updated_at)
-   VALUES (?,?,?,COALESCE(?,UTC_TIMESTAMP(6)),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, actor.ID, form.SectorID, form.ActivityTypeID, date, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), nullable(form.Contact), lat, lon, source, accuracy, dateReason, locationReason)
+			result, err := db.Exec(ctx, `INSERT INTO activities (user_id,is_test,sector_id,activity_type_id,activity_at,status,municipality,place,street,street_number,neighborhood,liaison,description,attendees,children,students,attendance_notes,agreements,contact,latitude,longitude,location_source,location_accuracy_m,date_override_reason,location_override_reason,created_at,updated_at)
+   VALUES (?,?,?,?,COALESCE(?,UTC_TIMESTAMP(6)),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, actor.ID, a.Beta, form.SectorID, form.ActivityTypeID, date, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), nullable(form.Contact), lat, lon, source, accuracy, dateReason, locationReason)
 			if err != nil {
 				return err
 			}
@@ -587,7 +627,7 @@ func destroy(r *web.Request, mobile bool) *web.Response {
 		if !a.Delete {
 			return errForbidden
 		}
-		old, err := lockActivity(ctx, id)
+		old, err := lockActivity(ctx, id, actor.ID, a)
 		if err != nil {
 			return err
 		}

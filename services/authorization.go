@@ -14,7 +14,7 @@ func IsSuperAdmin(ctx context.Context, userID int64) (bool, error) {
 	allowed, err := db.Table("role_user").
 		Join("roles", "roles.id", "=", "role_user.role_id").
 		Where("role_user.user_id", "=", userID).
-		Where("roles.name", "=", "super_admin").
+		WhereIn("roles.name", []any{"super_admin", BetaTesterRole}).
 		Where("roles.is_active", "=", true).
 		Exists(ctx)
 
@@ -50,7 +50,7 @@ func IsProtectedRole(ctx context.Context, roleID int64) (bool, error) {
 
 	protected, err := db.Table("roles").
 		Where("id", "=", roleID).
-		Where("name", "=", "super_admin").
+		WhereIn("name", []any{"super_admin", BetaTesterRole}).
 		Exists(ctx)
 
 	if err != nil {

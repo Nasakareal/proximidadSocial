@@ -273,7 +273,7 @@ func Index(r *web.Request) *web.Response {
 		WHERE NOT EXISTS (
 			SELECT 1 FROM role_user protected_ru
 			INNER JOIN roles protected_r ON protected_r.id = protected_ru.role_id
-			WHERE protected_ru.user_id = u.id AND protected_r.name = 'super_admin'
+			WHERE protected_ru.user_id = u.id AND protected_r.name IN ('super_admin','beta_tester')
 		)
 		ORDER BY u.id DESC
 	`)
@@ -301,7 +301,7 @@ func Index(r *web.Request) *web.Response {
 			display_name,
 			is_active
 		FROM roles
-		WHERE name <> 'super_admin' AND is_active = 1
+		WHERE name NOT IN ('super_admin','beta_tester') AND is_active = 1
 		ORDER BY display_name
 	`)
 

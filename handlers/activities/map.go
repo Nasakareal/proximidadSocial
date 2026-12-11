@@ -52,11 +52,11 @@ func mapIndex(r *web.Request, mobile bool) *web.Response {
 	if !a.ViewOwn && !a.ViewAll {
 		return web.Abort(http.StatusForbidden)
 	}
-	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors ORDER BY name`)
+	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors WHERE is_test=? ORDER BY name`, a.Beta)
 	if err != nil {
 		return web.Fail(err)
 	}
-	types, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_types ORDER BY name`)
+	types, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_types WHERE is_test=? ORDER BY name`, a.Beta)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -103,8 +103,8 @@ func MapPoints(r *web.Request) *web.Response {
 	if south < -90 || north > 90 || west < -180 || east > 180 || south >= north || west >= east {
 		return bad("Límites del mapa inválidos.")
 	}
-	where := ` FROM activities a WHERE a.deleted_at IS NULL`
-	args := []any{}
+	where := ` FROM activities a WHERE a.deleted_at IS NULL AND a.is_test=?`
+	args := []any{a.Beta}
 	if !a.ViewAll || q.Get("own") == "1" {
 		where += ` AND a.user_id = ?`
 		args = append(args, actor.ID)

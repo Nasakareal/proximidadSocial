@@ -20,4 +20,9 @@ var All = []db.Migration{
 	{Name: "2026_12_10_051054_add_address_to_activities_table", Run: addAddressToActivitiesTable},
 	{Name: "2026_12_10_054431_add_legacy_poa_folio_to_activities_table", Run: addLegacyPoaFolioToActivitiesTable},
 	{Name: "2026_12_10_223609_create_personal_access_tokens_table", Run: createPersonalAccessTokensTable},
+	{Name: "2026_12_11_010000_add_test_mode_to_activities", Run: addTestModeToActivities},
+	{Name: "2026_12_11_010100_add_test_mode_to_activity_sectors", Run: addTestModeToActivitySectors},
+	{Name: "2026_12_11_010200_add_test_mode_to_activity_types", Run: addTestModeToActivityTypes},
+	{Name: "2026_12_11_010300_create_beta_testers_table", Run: createBetaTestersTable},
+	{Name: "2026_12_11_010400_seed_beta_testing_access", Run: seedBetaTestingAccess},
 }

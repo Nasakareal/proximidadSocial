@@ -75,8 +75,8 @@ func checkMutation(ctx context.Context, actorID int64, action string) error {
 
 func rows(ctx context.Context, c catalog) ([]CatalogRow, error) {
 	items, err := db.Select[CatalogRow](ctx, `SELECT c.id, c.name, c.is_active,
-		(SELECT COUNT(*) FROM activities a WHERE a.`+c.foreignKey+` = c.id) AS assigned_count
-		FROM `+c.table+` c ORDER BY c.name, c.id`)
+		(SELECT COUNT(*) FROM activities a WHERE a.`+c.foreignKey+` = c.id AND a.is_test=0) AS assigned_count
+		FROM `+c.table+` c WHERE c.is_test=0 ORDER BY c.name, c.id`)
 	if items == nil {
 		items = []CatalogRow{}
 	}
@@ -161,20 +161,20 @@ func save(r *web.Request, c catalog, updating bool) *web.Response {
 		}
 		description := "Creación: " + form.Name
 		if updating {
-			old, err := db.SelectOne[CatalogRow](ctx, `SELECT id, name, is_active, 0 AS assigned_count FROM `+c.table+` WHERE id = ? FOR UPDATE`, id)
+			old, err := db.SelectOne[CatalogRow](ctx, `SELECT id, name, is_active, 0 AS assigned_count FROM `+c.table+` WHERE id = ? AND is_test=0 FOR UPDATE`, id)
 			if err != nil {
 				return err
 			}
 			if old.Name == form.Name && old.IsActive == form.IsActive {
 				return nil
 			}
-			_, err = db.Exec(ctx, `UPDATE `+c.table+` SET name = ?, is_active = ?, updated_at = NOW() WHERE id = ?`, form.Name, form.IsActive, id)
+			_, err = db.Exec(ctx, `UPDATE `+c.table+` SET name = ?, is_active = ?, updated_at = NOW() WHERE id = ? AND is_test=0`, form.Name, form.IsActive, id)
 			if err != nil {
 				return err
 			}
 			description = "Actualización: " + old.Name + " -> " + form.Name + "; activo: " + strconv.FormatBool(old.IsActive) + " -> " + strconv.FormatBool(form.IsActive)
 		} else {
-			result, err := db.Exec(ctx, `INSERT INTO `+c.table+` (name, is_active) VALUES (?, ?)`, form.Name, form.IsActive)
+			result, err := db.Exec(ctx, `INSERT INTO `+c.table+` (name, is_active, is_test) VALUES (?, ?, 0)`, form.Name, form.IsActive)
 			if err != nil {
 				return err
 			}
@@ -215,18 +215,18 @@ func destroy(r *web.Request, c catalog) *web.Response {
 		if err := checkMutation(ctx, actor.ID, "eliminar"); err != nil {
 			return err
 		}
-		name, err := db.SelectOne[string](ctx, `SELECT name FROM `+c.table+` WHERE id = ? FOR UPDATE`, id)
+		name, err := db.SelectOne[string](ctx, `SELECT name FROM `+c.table+` WHERE id = ? AND is_test=0 FOR UPDATE`, id)
 		if err != nil {
 			return err
 		}
-		count, err := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM activities WHERE `+c.foreignKey+` = ?`, id)
+		count, err := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM activities WHERE `+c.foreignKey+` = ? AND is_test=0`, id)
 		if err != nil {
 			return err
 		}
 		if count > 0 {
 			return errAssigned
 		}
-		_, err = db.Exec(ctx, `DELETE FROM `+c.table+` WHERE id = ?`, id)
+		_, err = db.Exec(ctx, `DELETE FROM `+c.table+` WHERE id = ? AND is_test=0`, id)
 		if err != nil {
 			return err
 		}

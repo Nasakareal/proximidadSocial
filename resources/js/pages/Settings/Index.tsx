@@ -10,6 +10,7 @@ interface Props {
     canViewUsers?: boolean;
     canViewRoles?: boolean;
     canViewActivityCatalogs?: boolean;
+    canManageBetaTesters?: boolean;
 }
 
 interface SettingItem {
@@ -17,7 +18,7 @@ interface SettingItem {
     description: string;
     icon: IconName;
     href: string;
-    permission: 'users' | 'roles' | 'activityCatalogs';
+    permission: 'users' | 'roles' | 'activityCatalogs' | 'betaTesters';
 }
 
 interface SettingGroup {
@@ -44,6 +45,13 @@ const groups: SettingGroup[] = [
                 icon: 'shield',
                 href: '/settings/roles',
                 permission: 'roles',
+            },
+            {
+                title: 'Evaluadores de aplicación',
+                description: 'Cuentas aisladas para revisores de Google Play y Apple.',
+                icon: 'shield',
+                href: '/settings/beta-testers',
+                permission: 'betaTesters',
             },
         ],
     },
@@ -104,6 +112,7 @@ export default function Index({
     canViewUsers = false,
     canViewRoles = false,
     canViewActivityCatalogs = false,
+    canManageBetaTesters = false,
 }: Props) {
     const [search, setSearch] = useState('');
 
@@ -111,6 +120,7 @@ export default function Index({
         users: canViewSettings && canViewUsers,
         roles: canViewSettings && canViewRoles,
         activityCatalogs: canViewSettings && canViewActivityCatalogs,
+        betaTesters: canManageBetaTesters,
     };
 
     const authorizedGroups = groups

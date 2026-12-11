@@ -59,6 +59,10 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	canManageBetaTesters, err := services.IsSuperAdmin(r, user.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
 	return inertia.Render("Settings/Index", inertia.Props{
 		"canViewActivities":       canViewOwnActivities || canViewAllActivities,
 		"user":                    user,
@@ -67,5 +71,6 @@ func Index(r *web.Request) *web.Response {
 		"canViewUsers":            canViewUsers,
 		"canViewRoles":            canViewRoles,
 		"canViewActivityCatalogs": canViewActivityCatalogs,
+		"canManageBetaTesters":    canManageBetaTesters,
 	})
 }

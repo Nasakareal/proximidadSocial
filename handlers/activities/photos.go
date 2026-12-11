@@ -32,21 +32,27 @@ type photoPage struct {
 	NextBefore int64       `json:"next_before"`
 }
 
-func photoRoot() (string, error) {
-	if dir := strings.TrimSpace(os.Getenv("ACTIVITY_EVIDENCE_DIR")); dir != "" {
+func photoRoot(beta bool) (string, error) {
+	key := "ACTIVITY_EVIDENCE_DIR"
+	fallback := "activity-evidence"
+	if beta {
+		key = "BETA_ACTIVITY_EVIDENCE_DIR"
+		fallback = "beta-activity-evidence"
+	}
+	if dir := strings.TrimSpace(os.Getenv(key)); dir != "" {
 		if !filepath.IsAbs(dir) {
-			return "", fmt.Errorf("ACTIVITY_EVIDENCE_DIR must be absolute")
+			return "", fmt.Errorf("%s must be absolute", key)
 		}
 		return filepath.Clean(dir), nil
 	}
-	return filepath.Abs(filepath.Join("storage", "activity-evidence"))
+	return filepath.Abs(filepath.Join("storage", fallback))
 }
 
-func photoPath(name string) (string, error) {
+func photoPath(name string, beta bool) (string, error) {
 	if len(name) < 69 || filepath.Base(name) != name || strings.ContainsAny(name, `/\:`) || !strings.HasSuffix(name, ".jpg") {
 		return "", fmt.Errorf("invalid evidence path")
 	}
-	root, err := photoRoot()
+	root, err := photoRoot(beta)
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +68,7 @@ func PhotosIndex(r *web.Request) *web.Response {
 	if err != nil || id <= 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL`, id)
+	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?)`, id, a.Beta, a.Beta, actor.ID)
 	if err != nil {
 		return failure(err)
 	}
@@ -76,7 +82,7 @@ func PhotosIndex(r *web.Request) *web.Response {
 			return web.Abort(http.StatusBadRequest)
 		}
 	}
-	items, err := db.Select[photoItem](r, `SELECT p.id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.deleted_at IS NULL AND a.id=? AND (? OR a.user_id=?) AND (?=0 OR p.id<?) ORDER BY p.id DESC LIMIT 25`, id, a.ViewAll, actor.ID, before, before)
+	items, err := db.Select[photoItem](r, `SELECT p.id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.deleted_at IS NULL AND a.is_test=? AND a.id=? AND (? OR a.user_id=?) AND (?=0 OR p.id<?) ORDER BY p.id DESC LIMIT 25`, a.Beta, id, a.ViewAll, actor.ID, before, before)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -106,11 +112,11 @@ func PhotoShow(r *web.Request) *web.Response {
 	}
 	item, err := db.SelectOne[struct {
 		StoragePath string `json:"storage_path"`
-	}](r, `SELECT p.storage_path FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE p.id=? AND a.id=? AND a.deleted_at IS NULL AND (? OR a.user_id=?)`, photoID, id, a.ViewAll, actor.ID)
+	}](r, `SELECT p.storage_path FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE p.id=? AND a.id=? AND a.deleted_at IS NULL AND a.is_test=? AND (? OR a.user_id=?)`, photoID, id, a.Beta, a.ViewAll, actor.ID)
 	if err != nil {
 		return failure(err)
 	}
-	path, err := photoPath(item.StoragePath)
+	path, err := photoPath(item.StoragePath, a.Beta)
 	if err != nil {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -135,7 +141,7 @@ func PhotoStore(r *web.Request) *web.Response {
 	if err != nil || id <= 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL`, id)
+	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?)`, id, a.Beta, a.Beta, actor.ID)
 	if err != nil {
 		return failure(err)
 	}
@@ -180,7 +186,7 @@ func PhotoStore(r *web.Request) *web.Response {
 		return web.Invalid("image", "No se pudo reducir el tamaño de la fotografía.")
 	}
 	name := fmt.Sprintf("%d-%x.jpg", id, sha256.Sum256(encoded.Bytes()))
-	path, err := photoPath(name)
+	path, err := photoPath(name, a.Beta)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -190,7 +196,7 @@ func PhotoStore(r *web.Request) *web.Response {
 		if err != nil {
 			return err
 		}
-		old, err := lockActivity(ctx, id)
+		old, err := lockActivity(ctx, id, actor.ID, current)
 		if err != nil {
 			return err
 		}
@@ -200,6 +206,21 @@ func PhotoStore(r *web.Request) *web.Response {
 		}
 		if !current.canEdit(own) {
 			return errForbidden
+		}
+		if current.Beta {
+			if _, err := db.SelectOne[int64](ctx, `SELECT user_id FROM beta_testers WHERE user_id=? AND is_active=1 AND expires_at>NOW() FOR UPDATE`, actor.ID); err != nil {
+				return err
+			}
+			usage, err := db.SelectOne[struct {
+				Count int64 `json:"count"`
+				Bytes int64 `json:"bytes"`
+			}](ctx, `SELECT COUNT(*) AS count, COALESCE(SUM(p.size_bytes),0) AS bytes FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.user_id=? AND a.is_test=1 AND a.deleted_at IS NULL`, actor.ID)
+			if err != nil {
+				return err
+			}
+			if usage.Count >= 5 || usage.Bytes+int64(encoded.Len()) > current.StorageLimitBytes {
+				return invalid("image", "Alcanzaste el límite de fotografías o almacenamiento de prueba.")
+			}
 		}
 		existing, err := db.SelectOne[int64](ctx, `SELECT id FROM activity_photos WHERE activity_id=? AND storage_path=? LIMIT 1`, id, name)
 		if err == nil {
