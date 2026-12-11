@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 
 export default function Welcome() {
     const year = new Date().getFullYear();
@@ -295,6 +295,13 @@ export default function Welcome() {
                         </div>
 
                         <div className="lg:text-right">
+
+                            <Link
+                                href="/politica-de-privacidad"
+                                className="mb-4 inline-block text-xs font-semibold text-[#c1a5de] underline-offset-4 transition hover:text-white hover:underline"
+                            >
+                                Política de Privacidad
+                            </Link>
 
                             <div className="flex items-center gap-2 lg:justify-end">
 

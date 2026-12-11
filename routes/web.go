@@ -9,18 +9,19 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/access"
+	"app/handlers/activities"
+	"app/handlers/activitycatalogs"
 	authHandler "app/handlers/auth"
 	"app/handlers/dashboard"
 	"app/handlers/settings"
 	"app/handlers/welcome"
-	"app/handlers/activitycatalogs"
-	"app/handlers/activities"
 
 	usersHandler "app/handlers/users"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", welcome.Show).Name("home")
+	route.Inertia("/politica-de-privacidad", "PrivacyPolicy").Name("privacy_policy")
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/login", authHandler.Show).Name("login")
@@ -61,7 +62,6 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/settings/activity-catalogs/types", activitycatalogs.TypesStore).Name("settings.activity_catalogs.types.store")
 		route.Put("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesUpdate).Name("settings.activity_catalogs.types.update")
 		route.Delete("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesDestroy).Name("settings.activity_catalogs.types.destroy")
-
 
 		//activities
 		route.Get("/activities", activities.Index).Name("activities.index")

@@ -221,6 +221,12 @@ export default function Login() {
                                 Guardia Civil · Michoacán de Ocampo
                             </p>
 
+                            <p className="mt-3 text-center text-[11px]">
+                                <Link href="/politica-de-privacidad" className="font-semibold text-[#79529b] hover:underline">
+                                    Política de Privacidad
+                                </Link>
+                            </p>
+
                         </div>
 
                     </main>
