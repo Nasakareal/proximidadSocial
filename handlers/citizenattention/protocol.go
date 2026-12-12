@@ -125,6 +125,13 @@ func sendMenu(ctx context.Context, phone string) result {
 	}
 	return res
 }
+func sendConfirmation(ctx context.Context, phone string) result {
+	res := sendMessage(ctx, phone, confirmationPayload())
+	if res.State == "failed" && res.HTTPStatus == 400 && (res.ErrorCode == 100 || res.ErrorCode == 131009) {
+		return sendText(ctx, phone, confirmPrompt)
+	}
+	return res
+}
 func sendMessage(ctx context.Context, phone string, payload map[string]any) result {
 	v, id := os.Getenv("WHATSAPP_API_VERSION"), os.Getenv("WHATSAPP_PHONE_NUMBER_ID")
 	if !digits.MatchString(phone) || !versionPattern.MatchString(v) || !idPattern.MatchString(id) || os.Getenv("WHATSAPP_ACCESS_TOKEN") == "" {

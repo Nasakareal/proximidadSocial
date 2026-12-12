@@ -5,12 +5,12 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go.laravel.com/db"
 	"go.laravel.com/web"
 	"io"
 	"log"
 	"os"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -74,6 +74,7 @@ type contact struct {
 	ContactHash  string
 	PhonePayload string
 	AutoOptOut   bool
+	Submitted    bool
 }
 
 func receiveOne(ctx context.Context, k []byte, m incoming) error {
@@ -105,7 +106,7 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		if e != nil || exists > 0 {
 			return e
 		}
-		rows, e := db.Select[contact](ctx, `SELECT id,last_inbound,last_menu,auto_opt_out,status,COALESCE(assigned_user_id,0) AS assigned FROM citizen_conversations WHERE contact_hash=? ORDER BY (status<>'cerrada') DESC,id DESC LIMIT 1 FOR UPDATE`, h)
+		rows, e := db.Select[contact](ctx, `SELECT id,last_inbound,last_menu,auto_opt_out,submitted,status,COALESCE(assigned_user_id,0) AS assigned FROM citizen_conversations WHERE contact_hash=? ORDER BY (status<>'cerrada') DESC,id DESC LIMIT 1 FOR UPDATE`, h)
 		if e != nil {
 			return e
 		}
@@ -131,7 +132,7 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 			}
 		}
 		if c.ID == 0 || c.Status == "cerrada" {
-			res, err := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload,auto_opt_out) VALUES (?,?,?)`, h, phone, optOut)
+			res, err := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload,auto_opt_out,submitted) VALUES (?,?,?,FALSE)`, h, phone, optOut)
 			if err != nil {
 				return err
 			}
@@ -157,9 +158,15 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 			return e
 		}
 		conversationID = c.ID
-		action = nextBot(botState{LastInbound: c.LastInbound, LastMenu: c.LastMenu, Assigned: c.Assigned, Status: c.Status, LastOut: lastOut, OptOut: c.AutoOptOut, Enabled: autoMenu()}, text, kind, selection, ts, now)
+		action = nextBot(botState{LastInbound: c.LastInbound, LastMenu: c.LastMenu, Assigned: c.Assigned, Status: c.Status, LastOut: lastOut, OptOut: c.AutoOptOut, Enabled: autoMenu(), Submitted: c.Submitted}, text, kind, selection, ts, now)
 		if action.Kind == "" {
 			return nil
+		}
+		if action.Submit {
+			if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET submitted=TRUE WHERE id=?`, c.ID); e != nil {
+				return e
+			}
+			action.Text += fmt.Sprintf("\nFolio de atención: AC-%08d", c.ID)
 		}
 		if action.Category != "" {
 			if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET category=? WHERE id=?`, action.Category, c.ID); e != nil {
@@ -187,6 +194,8 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		var res result
 		if action.Kind == "menu" {
 			res = sendMenu(ctx, m.From)
+		} else if action.Kind == "bot_confirm" {
+			res = sendConfirmation(ctx, m.From)
 		} else {
 			res = sendText(ctx, m.From, action.Text)
 		}

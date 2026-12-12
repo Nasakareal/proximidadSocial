@@ -93,15 +93,21 @@ func Index(r *web.Request) *web.Response {
 }
 
 type row struct {
-	ID          int64  `json:"id"`
-	Status      string `json:"status"`
-	Category    string `json:"category"`
-	Assigned    int64  `json:"assigned"`
-	LastInbound int64  `json:"last_inbound"`
-	Updated     string `json:"updated"`
+	ID           int64  `json:"id"`
+	Submitted    bool   `json:"submitted"`
+	Phone        string `json:"phone"`
+	ContactHash  string `json:"-"`
+	PhonePayload string `json:"-"`
+	AutoOptOut   bool   `json:"opt_out"`
+	BotStage     string `json:"bot_stage"`
+	Status       string `json:"status"`
+	Category     string `json:"category"`
+	Assigned     int64  `json:"assigned"`
+	LastInbound  int64  `json:"last_inbound"`
+	Updated      string `json:"updated"`
 }
 
-const rowColumns = `id,status,category,COALESCE(assigned_user_id,0) AS assigned,last_inbound,DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i') AS updated`
+const rowColumns = `id,COALESCE((SELECT CASE WHEN state='accepted' THEN kind ELSE state END FROM citizen_messages WHERE conversation_id=citizen_conversations.id AND direction='out' ORDER BY id DESC LIMIT 1),'') AS bot_stage,submitted,contact_hash,phone_payload,auto_opt_out,status,category,COALESCE(assigned_user_id,0) AS assigned,last_inbound,DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i') AS updated`
 
 func List(r *web.Request) *web.Response {
 	u, g, d := authorize(r)
@@ -110,6 +116,15 @@ func List(r *web.Request) *web.Response {
 	}
 	w, args := scope(g, u.ID)
 	q := r.URL.Query()
+	switch q.Get("intake") {
+	case "draft":
+		w += " AND submitted=FALSE"
+	case "", "submitted":
+		w += " AND submitted=TRUE"
+	case "all":
+	default:
+		return fail(invalid)
+	}
 	if s := q.Get("status"); s != "" {
 		if s != "nueva" && s != "en_atencion" && s != "cerrada" {
 			return fail(invalid)
@@ -142,6 +157,15 @@ func List(r *web.Request) *web.Response {
 	if e != nil {
 		return fail(e)
 	}
+	k, e := key()
+	if e != nil {
+		return fail(e)
+	}
+	for i := range rows {
+		if e = unseal(k, rows[i].ContactHash+":phone", rows[i].PhonePayload, &rows[i].Phone); e != nil {
+			return fail(e)
+		}
+	}
 	if e = audit(r, u.ID, 0, "listado"); e != nil {
 		return fail(e)
 	}
@@ -149,7 +173,7 @@ func List(r *web.Request) *web.Response {
 }
 func find(ctx context.Context, g grants, u, id int64, lock bool) (contact, error) {
 	w, args := scope(g, u)
-	q := `SELECT id,status,last_inbound,last_menu,auto_opt_out,COALESCE(assigned_user_id,0) AS assigned,contact_hash,phone_payload FROM citizen_conversations WHERE id=? AND (` + w + `)`
+	q := `SELECT id,status,last_inbound,last_menu,auto_opt_out,submitted,COALESCE(assigned_user_id,0) AS assigned,contact_hash,phone_payload FROM citizen_conversations WHERE id=? AND (` + w + `)`
 	if lock {
 		q += " FOR UPDATE"
 	}
@@ -213,7 +237,7 @@ func Detail(r *web.Request) *web.Response {
 	if e = audit(r, u.ID, id, "consulta"); e != nil {
 		return fail(e)
 	}
-	return response(map[string]any{"id": c.ID, "phone": phone, "status": c.Status, "assigned": c.Assigned, "window_open": canSend(c.LastInbound, time.Now().Unix()) && !c.AutoOptOut, "opt_out": c.AutoOptOut, "messages": msgs})
+	return response(map[string]any{"id": c.ID, "phone": phone, "submitted": c.Submitted, "status": c.Status, "assigned": c.Assigned, "window_open": canSend(c.LastInbound, time.Now().Unix()) && !c.AutoOptOut, "opt_out": c.AutoOptOut, "messages": msgs})
 }
 func Update(r *web.Request) *web.Response {
 	u, g, d := authorize(r)
@@ -252,6 +276,14 @@ func Update(r *web.Request) *web.Response {
 				return stale
 			}
 			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET assigned_user_id=NULL,status='nueva' WHERE id=?`, id)
+		case "submit":
+			if !g["asignar"] || c.Assigned != u.ID || c.Status != "en_atencion" {
+				return denied
+			}
+			if c.Submitted {
+				return stale
+			}
+			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET submitted=TRUE WHERE id=?`, id)
 		case "close":
 			if c.Status == "cerrada" {
 				return stale
@@ -306,7 +338,17 @@ func Reply(r *web.Request) *web.Response {
 		if e != nil {
 			return e
 		}
-		if c.AutoOptOut || c.Status != "en_atencion" || c.Assigned != u.ID || !canSend(c.LastInbound, time.Now().Unix()) {
+		if c.AutoOptOut || c.Status == "cerrada" || !canSend(c.LastInbound, time.Now().Unix()) {
+			return stale
+		}
+		if c.Assigned == 0 && c.Status == "nueva" && g["asignar"] && g["ver_todas"] {
+			if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET assigned_user_id=?,status='en_atencion' WHERE id=?`, u.ID, id); e != nil {
+				return e
+			}
+			if e = audit(ctx, u.ID, id, "claim"); e != nil {
+				return e
+			}
+		} else if c.Status != "en_atencion" || c.Assigned != u.ID {
 			return stale
 		}
 		if e = unseal(k, c.ContactHash+":phone", c.PhonePayload, &phone); e != nil {

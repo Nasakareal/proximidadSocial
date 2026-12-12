@@ -61,10 +61,15 @@ func TestBotJourney(t *testing.T) {
 		}
 	}
 	s.LastOut = "bot_prompt"
-	if a := nextBot(s, "Necesito información", "text", "Necesito información", now+2, now+2); a.Kind != "bot_receipt" {
+	if a := nextBot(s, "Necesito información", "text", "Necesito información", now+2, now+2); a.Kind != "bot_confirm" || a.Submit {
+		t.Fatal(a)
+	}
+	s.LastOut = "bot_confirm"
+	if a := nextBot(s, "CONFIRMAR", "text", "CONFIRMAR", now+3, now+3); a.Kind != "bot_receipt" || !a.Submit {
 		t.Fatal(a)
 	}
 	s.LastOut = "bot_receipt"
+	s.Submitted = true
 	if a := nextBot(s, "Gracias", "text", "Gracias", now+3, now+3); a.Kind != "" {
 		t.Fatal("extra reply", a)
 	}
@@ -143,5 +148,45 @@ func TestContactConsent(t *testing.T) {
 	}
 	if opt, _ := contactPreference(true, "REACTIVAR", "selection"); !opt {
 		t.Fatal("nontext opt-in")
+	}
+}
+
+func TestIntakeRequiresConfirmation(t *testing.T) {
+	now := int64(100000)
+	s := botState{Enabled: true, Status: "nueva"}
+	if a := nextBot(s, "Hola", "text", "Hola", now, now); a.Kind != "menu" || a.Submit {
+		t.Fatal(a)
+	}
+	s.LastInbound = now
+	s.LastMenu = now
+	s.LastOut = "menu"
+	if a := nextBot(s, "Hola", "text", "Hola", now+1, now+1); a.Kind != "menu" || a.Submit {
+		t.Fatal(a)
+	}
+	if a := nextBot(s, "1", "text", "1", now+1, now+1); a.Kind != "bot_prompt" || a.Submit {
+		t.Fatal(a)
+	}
+	s.LastOut = "bot_prompt"
+	if a := nextBot(s, "CONFIRMAR", "text", "CONFIRMAR", now+2, now+2); a.Submit {
+		t.Fatal(a)
+	}
+	if a := nextBot(s, "Solicito orientación", "text", "Solicito orientación", now+2, now+2); a.Kind != "bot_confirm" || a.Submit {
+		t.Fatal(a)
+	}
+	s.LastOut = "bot_confirm"
+	if a := nextBot(s, "Más detalles", "text", "Más detalles", now+3, now+3); a.Kind != "bot_confirm" || a.Submit {
+		t.Fatal(a)
+	}
+	if a := nextBot(s, "MENU", "confirmation", "ac_back", now+3, now+3); a.Kind != "menu" || a.Submit {
+		t.Fatal(a)
+	}
+	if a := nextBot(s, "CONFIRMAR", "confirmation", "ac_confirm", now+3, now+3); a.Kind != "bot_receipt" || !a.Submit {
+		t.Fatal(a)
+	}
+	s.LastOut = "menu"
+	for _, opt := range []string{"2", "5"} {
+		if a := nextBot(s, opt, "text", opt, now+4, now+4); !a.Submit || a.Kind != "bot_receipt" {
+			t.Fatal(a)
+		}
 	}
 }
