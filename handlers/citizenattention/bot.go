@@ -79,17 +79,17 @@ type botAction struct {
 const receipt = "Recibimos tu mensaje. Tu solicitud está disponible para revisión por personal autorizado. No hay garantía de atención inmediata. Si existe peligro inmediato, llama al 911. Puedes escribir ALTO para dejar de recibir mensajes."
 
 func nextBot(s botState, text, kind, selection string, ts, now int64) botAction {
+	if s.Status == "cerrada" {
+		s.Assigned = 0
+	}
 	if s.OptOut || !s.Enabled || s.Assigned != 0 || s.Status == "en_atencion" || !canSend(ts, now) || ts < s.LastInbound || strings.EqualFold(strings.TrimSpace(text), "ALTO") {
 		return botAction{}
 	}
 	explicit := kind == "text" && (strings.EqualFold(strings.TrimSpace(text), "MENU") || strings.EqualFold(strings.TrimSpace(text), "MENÚ"))
-	if explicit || s.LastInbound == 0 || s.Status == "cerrada" || now-s.LastInbound >= 86400 {
-		if s.LastMenu > 0 && now-s.LastMenu < 10 {
-			return botAction{}
-		}
+	if explicit || s.LastInbound == 0 || s.Status == "cerrada" || now-s.LastInbound >= 86400 || s.LastOut == "" || s.LastOut == "failed" {
 		return botAction{Kind: "menu", Text: menu}
 	}
-	if s.LastOut == "menu" && s.LastMenu > 0 && ts >= s.LastMenu && now-s.LastMenu < 86400 {
+	if s.LastOut == "menu" && s.LastMenu > 0 && now-s.LastMenu < 86400 {
 		if o, ok := selectedOption(selection); ok && (kind == "text" || kind == "selection") {
 			stage := "bot_prompt"
 			if o.Category == "especializada" || o.Category == "personal" {

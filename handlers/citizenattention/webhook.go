@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/web"
 	"io"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -55,6 +56,7 @@ func Receive(r *web.Request) *web.Response {
 			}
 			for _, msg := range change.Value.Messages {
 				if e = receiveOne(r, k, msg); e != nil {
+					log.Print("whatsapp: inbound processing failed")
 					return web.Abort(503)
 				}
 			}
@@ -89,7 +91,7 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 16000 {
 		return errors.New("invalid message")
 	}
-	var outID int64
+	var outID, conversationID int64
 	var action botAction
 	e = db.Transaction(ctx, func(ctx context.Context) error {
 		if _, e := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id`, h, phone); e != nil {
@@ -120,13 +122,14 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		if ts < c.LastInbound {
 			return nil
 		}
-		if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_inbound=?,status=IF(status='cerrada',IF(assigned_user_id IS NULL,'nueva','en_atencion'),status),updated_at=NOW() WHERE id=?`, ts, c.ID); e != nil {
+		if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_inbound=?,assigned_user_id=IF(status='cerrada',NULL,assigned_user_id),last_menu=IF(status='cerrada',0,last_menu),status=IF(status='cerrada','nueva',status),updated_at=NOW() WHERE id=?`, ts, c.ID); e != nil {
 			return e
 		}
-		lastOut, e := db.SelectOne[string](ctx, `SELECT COALESCE((SELECT kind FROM citizen_messages WHERE conversation_id=? AND direction='out' ORDER BY id DESC LIMIT 1),'')`, c.ID)
+		lastOut, e := db.SelectOne[string](ctx, `SELECT COALESCE((SELECT CASE WHEN state='accepted' THEN kind WHEN state='failed' THEN 'failed' ELSE 'unconfirmed' END FROM citizen_messages WHERE conversation_id=? AND direction='out' ORDER BY id DESC LIMIT 1),'')`, c.ID)
 		if e != nil {
 			return e
 		}
+		conversationID = c.ID
 		action = nextBot(botState{LastInbound: c.LastInbound, LastMenu: c.LastMenu, Assigned: c.Assigned, Status: c.Status, LastOut: lastOut, OptOut: c.AutoOptOut, Enabled: autoMenu()}, text, kind, selection, ts, now)
 		if action.Kind == "" {
 			return nil
@@ -148,10 +151,7 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		if e != nil {
 			return e
 		}
-		if action.Kind == "menu" {
-			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_menu=? WHERE id=?`, now, c.ID)
-		}
-		return e
+		return nil
 	})
 	if e != nil {
 		return e
@@ -163,7 +163,14 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		} else {
 			res = sendText(ctx, m.From, action.Text)
 		}
-		return markSent(ctx, outID, res)
+		if e := markSent(ctx, outID, res); e != nil {
+			return e
+		}
+		if action.Kind == "menu" && res.State == "accepted" {
+			_, e := db.Exec(ctx, `UPDATE citizen_conversations SET last_menu=GREATEST(last_menu,?) WHERE id=? AND status='nueva' AND assigned_user_id IS NULL`, now, conversationID)
+			return e
+		}
+		return nil
 	}
 	return nil
 }

@@ -93,3 +93,30 @@ func TestBotGuards(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestClosedConversationRestartsBot(t *testing.T) {
+	now := int64(100000)
+	s := botState{Enabled: true, Status: "cerrada", Assigned: 7, LastInbound: now - 3, LastMenu: now - 3, LastOut: "bot_receipt"}
+	if a := nextBot(s, "Hola", "text", "Hola", now, now); a.Kind != "menu" {
+		t.Fatal(a)
+	}
+	s.OptOut = true
+	if a := nextBot(s, "Hola", "text", "Hola", now, now); a.Kind != "" {
+		t.Fatal(a)
+	}
+}
+func TestMenuFailureAndRestart(t *testing.T) {
+	now := int64(100000)
+	s := botState{Enabled: true, Status: "nueva", LastInbound: now - 1, LastMenu: now - 1, LastOut: "failed"}
+	if a := nextBot(s, "Hola", "text", "Hola", now, now); a.Kind != "menu" {
+		t.Fatal(a)
+	}
+	s.LastOut = "menu"
+	if a := nextBot(s, "MENU", "text", "MENU", now, now); a.Kind != "menu" {
+		t.Fatal(a)
+	}
+	s.Assigned = 7
+	if a := nextBot(s, "MENU", "text", "MENU", now, now); a.Kind != "" {
+		t.Fatal(a)
+	}
+}

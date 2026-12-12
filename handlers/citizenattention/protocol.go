@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"regexp"
@@ -107,15 +108,22 @@ type envelope struct {
 }
 
 type result struct {
-	ID    string
-	State string
+	ID         string
+	State      string
+	HTTPStatus int
+	ErrorCode  int
 }
 
 func sendText(ctx context.Context, phone, text string) result {
 	return sendMessage(ctx, phone, map[string]any{"type": "text", "text": map[string]any{"body": text, "preview_url": false}})
 }
 func sendMenu(ctx context.Context, phone string) result {
-	return sendMessage(ctx, phone, menuPayload())
+	res := sendMessage(ctx, phone, menuPayload())
+	if res.State == "failed" && res.HTTPStatus == 400 && (res.ErrorCode == 100 || res.ErrorCode == 131009) {
+		log.Print("whatsapp: interactive menu rejected; using text menu")
+		return sendText(ctx, phone, menu)
+	}
+	return res
 }
 func sendMessage(ctx context.Context, phone string, payload map[string]any) result {
 	v, id := os.Getenv("WHATSAPP_API_VERSION"), os.Getenv("WHATSAPP_PHONE_NUMBER_ID")
@@ -138,14 +146,24 @@ func sendMessage(ctx context.Context, phone string, payload map[string]any) resu
 	c := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
 	res, e := c.Do(req)
 	if e != nil {
+		log.Print("whatsapp: send request failed or timed out")
 		return result{State: "uncertain"}
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		if res.StatusCode >= 500 {
-			return result{State: "uncertain"}
+		var meta struct {
+			Error struct {
+				Code    int `json:"code"`
+				Subcode int `json:"error_subcode"`
+			} `json:"error"`
 		}
-		return result{State: "failed"}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&meta)
+		log.Printf("whatsapp: send rejected HTTP=%d code=%d subcode=%d", res.StatusCode, meta.Error.Code, meta.Error.Subcode)
+		state := "failed"
+		if res.StatusCode >= 500 {
+			state = "uncertain"
+		}
+		return result{State: state, HTTPStatus: res.StatusCode, ErrorCode: meta.Error.Code}
 	}
 	var out struct {
 		Messages []struct {
