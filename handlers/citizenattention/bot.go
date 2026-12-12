@@ -2,7 +2,7 @@ package citizenattention
 
 import "strings"
 
-const menuIntro = "Guardia Civil Michoacán | Atención institucional\nSi existe peligro inmediato, llama al 911. Este chat no sustituye a emergencias.\nSi es seguro para ti escribir, elige una opción. No envíes documentos ni datos sensibles. Escribe ALTO para dejar de recibir mensajes o REACTIVAR para volver a recibirlos."
+const menuIntro = "Guardia Civil Michoacán | Atención institucional\nSi existe peligro inmediato, llama al 911. Este chat no sustituye a emergencias.\nSi es seguro para ti escribir, elige una opción. No envíes documentos ni datos sensibles."
 const menu = menuIntro + "\n1. Atención ciudadana\n2. Atención especializada\n3. Pláticas o talleres\n4. Seguimiento de solicitud\n5. Hablar con personal"
 
 type option struct {
@@ -83,20 +83,23 @@ type botAction struct {
 	Submit               bool
 }
 
-const receipt = "Recibimos tu mensaje. Tu solicitud está disponible para revisión por personal autorizado. No hay garantía de atención inmediata. Si existe peligro inmediato, llama al 911. Puedes escribir ALTO para dejar de recibir mensajes o REACTIVAR para volver a recibirlos."
+const receipt = "Recibimos tu mensaje. Tu solicitud está disponible para revisión por personal autorizado. No hay garantía de atención inmediata. Si existe peligro inmediato, llama al 911."
 
 func contactPreference(previous bool, text, kind string) (optOut bool, restart bool) {
-	if kind != "text" {
-		return previous, false
+	if kind == "text" {
+		command := strings.ToUpper(strings.Trim(strings.TrimSpace(text), " .!¡¿?"))
+		switch command {
+		case "NO ME CONTACTEN", "NO ME CONTACTES", "NO ME ESCRIBAN", "NO ME ESCRIBAS", "NO QUIERO RECIBIR MENSAJES", "DEJEN DE ENVIARME MENSAJES", "NO ME ENVIEN MENSAJES", "NO ME ENVÍEN MENSAJES":
+			return true, false
+		case "":
+			return previous, false
+		}
+		return false, previous
 	}
-	switch strings.ToUpper(strings.TrimSpace(text)) {
-	case "ALTO":
-		return true, false
-	case "REACTIVAR":
-		return false, true
-	default:
-		return previous, false
+	if kind == "selection" || kind == "confirmation" {
+		return false, previous
 	}
+	return previous, false
 }
 
 const confirmPrompt = "Recibimos la información. ¿Deseas registrar la solicitud para que personal autorizado la revise? Selecciona Confirmar o volver al menú. También puedes escribir CONFIRMAR o MENU."
@@ -114,10 +117,10 @@ func nextBot(s botState, text, kind, selection string, ts, now int64) botAction 
 		s.Submitted = false
 	}
 	command := strings.ToUpper(strings.TrimSpace(text))
-	if s.OptOut || !s.Enabled || s.Assigned != 0 || s.Status == "en_atencion" || !canSend(ts, now) || ts < s.LastInbound || command == "ALTO" {
+	if s.OptOut || !s.Enabled || s.Assigned != 0 || s.Status == "en_atencion" || !canSend(ts, now) || ts < s.LastInbound {
 		return botAction{}
 	}
-	explicit := (kind == "text" && (command == "MENU" || command == "MENÚ" || command == "REACTIVAR")) || (kind == "confirmation" && selection == "ac_back")
+	explicit := (kind == "text" && (command == "MENU" || command == "MENÚ")) || (kind == "confirmation" && selection == "ac_back")
 	if explicit || s.LastInbound == 0 || s.Status == "cerrada" || now-s.LastInbound >= 86400 || s.LastOut == "" || s.LastOut == "failed" {
 		return botAction{Kind: "menu", Text: menu}
 	}

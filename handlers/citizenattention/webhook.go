@@ -125,7 +125,10 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 			_, err = db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,external_id,direction,kind,payload,state,occurred) VALUES (?,?,'in',?,?,'received',?)`, c.ID, m.ID, kind, p, ts)
 			return err
 		}
-		optOut, _ := contactPreference(pref != 0, text, kind)
+		optOut, restart := pref != 0, false
+		if canSend(ts, now) {
+			optOut, restart = contactPreference(pref != 0 || c.AutoOptOut, text, kind)
+		}
 		if optOut != (pref != 0) {
 			if _, e = db.Exec(ctx, `UPDATE citizen_contacts SET auto_opt_out=? WHERE contact_hash=?`, optOut, h); e != nil {
 				return e
@@ -156,6 +159,9 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		lastOut, e := db.SelectOne[string](ctx, `SELECT COALESCE((SELECT CASE WHEN state='accepted' THEN kind WHEN state='failed' THEN 'failed' ELSE 'unconfirmed' END FROM citizen_messages WHERE conversation_id=? AND direction='out' ORDER BY id DESC LIMIT 1),'')`, c.ID)
 		if e != nil {
 			return e
+		}
+		if restart {
+			lastOut = ""
 		}
 		conversationID = c.ID
 		action = nextBot(botState{LastInbound: c.LastInbound, LastMenu: c.LastMenu, Assigned: c.Assigned, Status: c.Status, LastOut: lastOut, OptOut: c.AutoOptOut, Enabled: autoMenu(), Submitted: c.Submitted}, text, kind, selection, ts, now)

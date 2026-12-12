@@ -88,9 +88,6 @@ func TestBotGuards(t *testing.T) {
 			t.Fatal(a)
 		}
 	}
-	if a := nextBot(s, "ALTO", "text", "ALTO", now, now); a.Kind != "" {
-		t.Fatal(a)
-	}
 	if a := nextBot(s, "1", "text", "1", now-86400, now); a.Kind != "" {
 		t.Fatal(a)
 	}
@@ -128,26 +125,30 @@ func TestMenuFailureAndRestart(t *testing.T) {
 
 func TestContactConsent(t *testing.T) {
 	now := int64(100000)
-	s := botState{Enabled: true, Status: "nueva", LastInbound: now - 1, LastOut: "bot_receipt", OptOut: true}
-	for _, text := range []string{"Hola", "MENU", "1"} {
+	for _, text := range []string{"Hola", "MENU", "Ayuda", "ALTO", "REACTIVAR"} {
 		opt, restart := contactPreference(true, text, "text")
-		if !opt || restart || nextBot(s, text, "text", text, now, now).Kind != "" {
-			t.Fatal(text)
+		if opt || !restart {
+			t.Fatal("new inbound must resume attention", text)
+		}
+		s := botState{Enabled: true, Status: "nueva", LastInbound: now - 1, LastOut: "bot_receipt", OptOut: opt}
+		if restart {
+			s.LastOut = ""
+		}
+		if a := nextBot(s, text, "text", text, now, now); a.Kind != "menu" || a.Submit {
+			t.Fatal(text, a)
 		}
 	}
-	opt, restart := contactPreference(true, " reactivar ", "text")
-	if opt || !restart {
-		t.Fatal("explicit opt-in failed")
+	if opt, restart := contactPreference(false, "No me contacten.", "text"); !opt || restart {
+		t.Fatal("explicit request to stop must be respected")
 	}
-	s.OptOut = opt
-	if a := nextBot(s, "REACTIVAR", "text", "REACTIVAR", now, now); a.Kind != "menu" {
-		t.Fatal(a)
+	if opt, restart := contactPreference(true, "archivo", "unsupported"); !opt || restart {
+		t.Fatal("unsupported content must not resume contact")
 	}
-	if opt, _ := contactPreference(false, "ALTO", "text"); !opt {
-		t.Fatal("opt-out failed")
+	if opt, restart := contactPreference(true, "Atención ciudadana", "selection"); opt || !restart {
+		t.Fatal("interactive contact must resume attention")
 	}
-	if opt, _ := contactPreference(true, "REACTIVAR", "selection"); !opt {
-		t.Fatal("nontext opt-in")
+	if opt, restart := contactPreference(false, "ALTO", "text"); opt || restart {
+		t.Fatal("old keyword must no longer block replies")
 	}
 }
 
