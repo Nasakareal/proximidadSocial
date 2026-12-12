@@ -14,6 +14,7 @@ import (
 	authHandler "app/handlers/auth"
 	"app/handlers/betatesters"
 	"app/handlers/dashboard"
+	"app/handlers/gendercases"
 	"app/handlers/settings"
 	"app/handlers/welcome"
 	"app/middleware"
@@ -70,7 +71,24 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Put("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesUpdate).Name("settings.activity_catalogs.types.update")
 		route.Delete("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesDestroy).Name("settings.activity_catalogs.types.destroy")
 
+		route.Get("/gender-cases", gendercases.Index).Name("gender_cases.index")
+		route.Get("/gender-cases/list", gendercases.List).Name("gender_cases.list")
+		route.Get("/gender-cases/statistics", gendercases.Stats).Name("gender_cases.statistics")
+		route.Get("/gender-cases/audit", gendercases.Audit).Name("gender_cases.audit")
+		route.Get("/gender-cases/staff", gendercases.StaffList).Name("gender_cases.staff")
+		route.Post("/gender-cases", gendercases.Store).Name("gender_cases.store")
+		route.Get("/gender-cases/{id}", gendercases.Detail).Name("gender_cases.detail")
+		route.Put("/gender-cases/{id}", gendercases.Update).Name("gender_cases.update")
+		route.Post("/gender-cases/{id}/events", gendercases.AddEvent).Name("gender_cases.events")
 		//activities
+		route.Get("/activities/goals", activities.GoalsIndex).Name("activities.goals.index")
+		route.Post("/activities/goals", activities.GoalsStore).Name("activities.goals.store")
+		route.Put("/activities/goals/{id}", activities.GoalsUpdate).Name("activities.goals.update")
+		route.Delete("/activities/goals/{id}", activities.GoalsArchive).Name("activities.goals.archive")
+		route.Get("/activities/agenda", activities.AgendaIndex).Name("activities.agenda.index")
+		route.Post("/activities/agenda", activities.AgendaStore).Name("activities.agenda.store")
+		route.Put("/activities/agenda/{id}", activities.AgendaUpdate).Name("activities.agenda.update")
+		route.Put("/activities/agenda/{id}/complete", activities.AgendaComplete).Name("activities.agenda.complete")
 		route.Get("/activities", activities.Index).Name("activities.index")
 		route.Post("/activities", activities.Store).Name("activities.store")
 		route.Put("/activities/{id}", activities.Update).Name("activities.update")
@@ -81,6 +99,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 		//mapa activities
 		route.Post("/dashboard/feed", dashboard.Feed).Name("dashboard.feed")
+		route.Get("/activities/statistics", activities.StatisticsIndex).Name("activities.statistics")
 		route.Get("/activities/map", activities.MapIndex).Name("activities.map")
 		route.Get("/activities/map/points", activities.MapPoints).Name("activities.map.points")
 	})

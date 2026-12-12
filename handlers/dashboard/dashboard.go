@@ -69,7 +69,7 @@ func loadFeed(r *web.Request, userID int64, viewAll, beta bool, cursor *feedCurs
  FROM activities a
  JOIN activity_sectors s ON s.id = a.sector_id
  JOIN activity_types t ON t.id = a.activity_type_id
- WHERE a.deleted_at IS NULL AND a.is_test=?`
+ WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=?`
 	args := []any{beta}
 	if !viewAll {
 		query += ` AND a.user_id = ?`

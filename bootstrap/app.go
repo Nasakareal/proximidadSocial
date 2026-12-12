@@ -54,8 +54,20 @@ func Options() laravel.Options {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
+	props := inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
-	}, nil
+	}
+	if user := models.CurrentUser(r); user != nil {
+		grants := map[string]bool{}
+		for _, permission := range []string{"actividades.ver", "actividades.ver_todas", "actividades.mapa_ver", "actividades.estadisticas_ver", "agenda.ver", "metas_poa.ver", "violencia_genero.ver"} {
+			allowed, err := services.HasPermission(r, user.ID, permission)
+			if err != nil {
+				return nil, err
+			}
+			grants[permission] = allowed
+		}
+		props["operationPermissions"] = grants
+	}
+	return props, nil
 }

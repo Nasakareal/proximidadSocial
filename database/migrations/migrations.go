@@ -25,4 +25,9 @@ var All = []db.Migration{
 	{Name: "2026_12_11_010200_add_test_mode_to_activity_types", Run: addTestModeToActivityTypes},
 	{Name: "2026_12_11_010300_create_beta_testers_table", Run: createBetaTestersTable},
 	{Name: "2026_12_11_010400_seed_beta_testing_access", Run: seedBetaTestingAccess},
+	{Name: "2026_12_11_180000_add_activity_agenda_fields", Run: addActivityAgendaFields},
+	{Name: "2026_12_11_190000_create_poa_goals", Run: createPoaGoals},
+	{Name: "2026_12_11_190100_seed_operation_permissions", Run: seedOperationPermissions},
+	{Name: "2026_12_11_200000_create_gender_cases", Run: createGenderCases},
+	{Name: "2026_12_11_200100_seed_gender_permissions", Run: seedGenderPermissions},
 }

@@ -31,6 +31,7 @@ const icons = {
     message: 'M21 11a9 9 0 0 1-9 9 10 10 0 0 1-4-.8L3 21l1.8-5A9 9 0 1 1 21 11z',
     like: 'M7 10v11H3V10z M7 10l5-8 2 2v6h6l1 3-3 8H7',
     bookmark: 'M6 3h12v19l-6-4-6 4z',
+    calendar: 'M3 5h18v16H3z M7 2v6 M17 2v6 M3 10h18 M7 14h2 M12 14h2 M17 14h1',
     clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2',
     search: 'M21 21l-6-6 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
     plus: 'M12 5v14 M5 12h14',
@@ -67,6 +68,8 @@ interface NavigationItem {
     name: string;
     icon: IconName;
     href: string;
+    children?: NavigationItem[];
+    permission?: string;
 }
 
 const navigation: {
@@ -82,8 +85,19 @@ const navigation: {
         {
             title: 'Operación',
             items: [
-                { name: 'Actividades', icon: 'clipboard', href: '/activities' },
-                { name: 'Mapa de actividades', icon: 'map', href: '/activities/map' },
+                {
+                    name: 'Actividades',
+                    icon: 'clipboard',
+                    href: '/activities',
+                    children: [
+                        { name: 'Agenda de actividades', icon: 'calendar', href: '/activities/agenda', permission: 'agenda.ver' },
+                        { name: 'Listado de actividades', icon: 'clipboard', href: '/activities' },
+                        { name: 'Mapa de actividades', icon: 'map', href: '/activities/map', permission: 'actividades.mapa_ver' },
+                        { name: 'Estadísticas de actividades', icon: 'chart', href: '/activities/statistics', permission: 'actividades.estadisticas_ver' },
+                        { name: 'Metas y cumplimiento del POA', icon: 'chart', href: '/activities/goals', permission: 'metas_poa.ver' },
+                    ],
+                },
+                { name: 'Violencia de género', icon: 'shield', href: '/gender-cases', permission: 'violencia_genero.ver' },
             ],
         },
         {
@@ -114,11 +128,21 @@ export default function AppLayout({
     canViewSettings = canManageSettings,
 }: Props) {
     const { url, props } = usePage();
-    const canViewActivities = props.canViewActivities === true;
+    const grants = (props.operationPermissions ?? {}) as Record<string, boolean>;
+    const canViewActivities = grants['actividades.ver'] === true || grants['actividades.ver_todas'] === true;
+    const canViewOperation = canViewActivities || grants['metas_poa.ver'] === true || grants['violencia_genero.ver'] === true;
+    const showChild = (child: NavigationItem) => child.permission === 'metas_poa.ver' ? grants[child.permission] === true : canViewActivities && (!child.permission || grants[child.permission] === true);
+    const currentPath = url.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+    const activitiesActive = currentPath === '/activities' || currentPath.startsWith('/activities/');
 
     const [hoverOpen, setHoverOpen] = useState(false);
     const [manualOpen, setManualOpen] = useState(false);
     const [accountOpen, setAccountOpen] = useState(false);
+    const [activitiesOpen, setActivitiesOpen] = useState(activitiesActive);
+
+    useEffect(() => {
+        setActivitiesOpen(activitiesActive);
+    }, [currentPath, activitiesActive]);
 
     const sidebarOpen = hoverOpen || manualOpen;
 
@@ -143,6 +167,15 @@ export default function AppLayout({
 
         return () => window.removeEventListener('keydown', handleEscape);
     }, []);
+
+    function isActive(href: string) {
+        if (href === '/activities') {
+            return activitiesActive && !['/activities/map', '/activities/statistics', '/activities/agenda', '/activities/goals'].some(path =>
+                currentPath === path || currentPath.startsWith(`${path}/`)
+            );
+        }
+        return currentPath === href || currentPath.startsWith(`${href}/`);
+    }
 
     function closeMenus() {
         setHoverOpen(false);
@@ -309,7 +342,7 @@ export default function AppLayout({
 
                         {navigation.filter(group => {
                             if (group.title === 'Administración') return canViewSettings;
-                            if (group.title === 'Operación') return canViewActivities;
+                            if (group.title === 'Operación') return canViewOperation;
                             return true;
                         }).map(group => (
                             <section key={group.title} className="mb-7">
@@ -321,10 +354,55 @@ export default function AppLayout({
                                 <div className="space-y-1">
 
                                     {group.items.map(item => {
-                                        const currentPath = url.split('?')[0];
+                                        if (item.permission && grants[item.permission] !== true) return null;
+                                        if (item.children) {
+                                            if (!item.children.some(showChild)) return null;
+                                            return (
+                                                <div key={item.name}>
+                                                    <button
+                                                        type="button"
+                                                        aria-expanded={activitiesOpen}
+                                                        aria-controls="activities-submenu"
+                                                        onClick={() => setActivitiesOpen(open => !open)}
+                                                        className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition ${activitiesActive
+                                                            ? 'bg-[#79529b]/25 text-white'
+                                                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                                                            }`}
+                                                    >
+                                                        <Icon name={item.icon} className="h-5 w-5 shrink-0" />
+                                                        <span className="flex-1 text-[13px] font-medium">{item.name}</span>
+                                                        <Icon name="down" className={`h-4 w-4 shrink-0 transition-transform ${activitiesOpen ? 'rotate-180' : ''}`} />
+                                                    </button>
+                                                    <div
+                                                        id="activities-submenu"
+                                                        hidden={!activitiesOpen}
+                                                        className="ml-5 mt-1 space-y-1 border-l border-white/15 pl-2"
+                                                    >
+                                                        {item.children.filter(showChild).map(child => {
+                                                            const active = isActive(child.href);
+                                                            return (
+                                                                <Link
+                                                                    key={child.href}
+                                                                    href={child.href}
+                                                                    onClick={closeMenus}
+                                                                    aria-current={active ? 'page' : undefined}
+                                                                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-3 transition ${active
+                                                                        ? 'bg-[#79529b] text-white'
+                                                                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                                                                        }`}
+                                                                >
+                                                                    <Icon name={child.icon} className="h-4 w-4 shrink-0" />
+                                                                    <span className="flex-1 text-left text-[12px] font-medium">{child.name}</span>
+                                                                    {active && <span className="h-2 w-2 shrink-0 rounded-full bg-white" />}
+                                                                </Link>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        }
 
-                                        const active = currentPath === item.href ||
-                                            currentPath.startsWith(`${item.href}/`);
+                                        const active = isActive(item.href);
 
                                         return (
                                             <Link

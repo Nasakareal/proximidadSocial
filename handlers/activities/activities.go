@@ -38,6 +38,7 @@ func invalid(field, message string) error { return &fieldError{field, message} }
 
 type access struct {
 	ViewOwn, ViewAll, Create, EditOwn, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings bool
+	Map, Statistics, Export, StatisticsExport, AgendaView, AgendaCreate, AgendaEdit, AgendaCancel, AgendaComplete           bool
 	Beta                                                                                                                    bool
 	ActivityLimit                                                                                                           int64
 	StorageLimitBytes                                                                                                       int64
@@ -65,6 +66,8 @@ func permissions(ctx context.Context, id int64) (access, error) {
 		{"actividades.crear", &a.Create}, {"actividades.editar", &a.EditOwn}, {"actividades.editar_todas", &a.EditAll},
 		{"actividades.eliminar", &a.Delete}, {"actividades.fecha_manual", &a.ManualDate},
 		{"actividades.ubicacion_manual", &a.ManualLocation}, {"actividades.contacto_ver", &a.ViewContact},
+		{"actividades.mapa_ver", &a.Map}, {"actividades.estadisticas_ver", &a.Statistics}, {"actividades.exportar", &a.Export}, {"actividades.estadisticas_exportar", &a.StatisticsExport},
+		{"agenda.ver", &a.AgendaView}, {"agenda.programar", &a.AgendaCreate}, {"agenda.editar", &a.AgendaEdit}, {"agenda.cancelar", &a.AgendaCancel}, {"agenda.realizar", &a.AgendaComplete},
 		{"configuracion.ver", &a.ViewSettings}, {"configuracion.editar", &a.EditSettings},
 	} {
 		allowed, err := services.HasPermission(ctx, id, p.name)
@@ -119,6 +122,9 @@ func validMunicipality(value string) bool {
 }
 
 type ActivityRow struct {
+	ScheduledAt       *string  `json:"scheduled_at"`
+	AgendaNote        *string  `json:"agenda_note"`
+	LegacyPoaFolio    *int64   `json:"legacy_poa_folio,omitempty"`
 	PhotoCount        int64    `json:"photo_count"`
 	Street            *string  `json:"street"`
 	StreetNumber      *string  `json:"street_number"`
@@ -148,6 +154,7 @@ type ActivityRow struct {
 	LocationAccuracyM *float64 `json:"location_accuracy_m"`
 	CreatedAt         string   `json:"created_at"`
 	UpdatedAt         string   `json:"updated_at"`
+	CanComplete       bool     `json:"can_complete"`
 	CanEdit           bool     `json:"can_edit"`
 	CanDelete         bool     `json:"can_delete"`
 }
@@ -190,8 +197,8 @@ func (f *DeleteForm) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.DeletionReason, rule.Required, rule.Max(500)))
 }
 
-func activityRows(r *web.Request, actor *models.User, a access, id, before int64, mobile bool) ([]ActivityRow, error) {
-	query := `SELECT a.id,
+func activityRows(r *web.Request, actor *models.User, a access, id, before int64, mobile, agenda bool) ([]ActivityRow, error) {
+	query := `SELECT a.id, a.legacy_poa_folio, DATE_FORMAT(COALESCE(a.scheduled_at, IF(a.status<>'realizada',a.activity_at,NULL)), '%Y-%m-%dT%H:%i:%sZ') AS scheduled_at, a.agenda_note,
  (SELECT COUNT(*) FROM activity_photos p WHERE p.activity_id=a.id) AS photo_count,
  CASE WHEN EXISTS (SELECT 1 FROM role_user ru JOIN roles rr ON rr.id=ru.role_id WHERE ru.user_id=a.user_id AND rr.name='super_admin') THEN 'Cuenta institucional' ELSE u.name END AS owner_name,
  (a.user_id = ?) AS is_own, a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
@@ -203,6 +210,11 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
  FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
  WHERE a.deleted_at IS NULL AND a.is_test=? AND (? OR a.user_id = ?)`
 	args := []any{actor.ID, a.ViewContact, a.Beta, a.ViewAll, actor.ID}
+	if agenda {
+		query += ` AND (a.scheduled_at IS NOT NULL OR a.status<>'realizada')`
+	} else {
+		query += ` AND a.status='realizada'`
+	}
 	if id > 0 {
 		query += ` AND a.id = ?`
 		args = append(args, id)
@@ -224,7 +236,8 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
 		rows = []ActivityRow{}
 	}
 	for i := range rows {
-		rows[i].CanEdit = a.canEdit(rows[i].IsOwn)
+		rows[i].CanEdit = a.canEdit(rows[i].IsOwn) && (!agenda || a.AgendaEdit)
+		rows[i].CanComplete = agenda && a.AgendaComplete && a.canEdit(rows[i].IsOwn)
 		rows[i].CanDelete = a.Delete && a.canView(rows[i].IsOwn)
 	}
 	return rows, nil
@@ -245,7 +258,7 @@ func APIShow(r *web.Request) *web.Response {
 	if err != nil || id <= 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	rows, err := activityRows(r, actor, a, id, 0, true)
+	rows, err := activityRows(r, actor, a, id, 0, true, false)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -273,7 +286,7 @@ func index(r *web.Request, mobile bool) *web.Response {
 			}
 		}
 	}
-	rows, err := activityRows(r, actor, a, 0, before, mobile)
+	rows, err := activityRows(r, actor, a, 0, before, mobile, false)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -301,13 +314,34 @@ func index(r *web.Request, mobile bool) *web.Response {
 		"canViewActivities": a.ViewOwn || a.ViewAll, "canViewAllActivities": a.ViewAll,
 		"canCreateActivities": a.Create && a.canView(true), "canAttachOnCreate": a.canEdit(true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll,
 		"canDeleteActivities": a.Delete, "canManualDate": a.ManualDate, "canManualLocation": a.ManualLocation,
-		"canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
+		"canExportActivities": a.Export, "canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
 	}
 	if mobile {
 		props["next_before"] = nextBefore
 		return web.JSON(props).WithHeader("Cache-Control", "private, no-store")
 	}
-	return inertia.Render("Activities/Index", props)
+	if value := r.URL.Query().Get("complete_activity"); value != "" {
+		if !a.AgendaView || !a.AgendaComplete {
+			return web.Abort(http.StatusForbidden)
+		}
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return web.Abort(http.StatusNotFound)
+		}
+		pending, err := activityRows(r, actor, a, id, 0, false, true)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if len(pending) == 0 || (pending[0].Status != "programada" && pending[0].Status != "pospuesta") {
+			return web.Abort(http.StatusNotFound)
+		}
+		if !pending[0].CanComplete {
+			return web.Abort(http.StatusForbidden)
+		}
+		pending[0].CanEdit = true
+		props["completion"] = pending[0]
+	}
+	return inertia.Render("Activities/Index", props).WithHeader("Cache-Control", "private, no-store")
 }
 
 func (f *ActivityForm) validate() error {
@@ -342,9 +376,9 @@ func (f *ActivityForm) validate() error {
 		return invalid("activity_type_id", "Selecciona un tipo de actividad.")
 	}
 	switch f.Status {
-	case "programada", "realizada", "cancelada", "pospuesta":
+	case "realizada":
 	default:
-		return invalid("status", "Selecciona un estado válido.")
+		return invalid("status", "Las actividades programadas, pospuestas y canceladas se gestionan desde la agenda.")
 	}
 	for _, item := range []struct {
 		field string
@@ -375,6 +409,9 @@ func manualDate(f *ActivityForm, a access) (any, any, error) {
 	date, err := time.ParseInLocation("2006-01-02T15:04", strings.TrimSpace(f.ActivityAt), zone)
 	if err != nil || date.Year() < 1000 || date.Year() > 9998 {
 		return nil, nil, invalid("activity_at", "Escribe una fecha y hora válidas.")
+	}
+	if date.After(time.Now()) {
+		return nil, nil, invalid("activity_at", "La fecha de realización no puede estar en el futuro.")
 	}
 	reason := strings.TrimSpace(f.DateOverrideReason)
 	if reason == "" || utf8.RuneCountInString(reason) > 500 {
@@ -418,14 +455,15 @@ func location(f *ActivityForm, a access, creating bool) (bool, any, any, any, an
 }
 
 type lockedActivity struct {
-	UserID         int64 `json:"user_id"`
-	SectorID       int64 `json:"sector_id"`
-	ActivityTypeID int64 `json:"activity_type_id"`
-	IsTest         bool  `json:"is_test"`
+	Status         string `json:"status"`
+	UserID         int64  `json:"user_id"`
+	SectorID       int64  `json:"sector_id"`
+	ActivityTypeID int64  `json:"activity_type_id"`
+	IsTest         bool   `json:"is_test"`
 }
 
 func lockActivity(ctx context.Context, id, userID int64, a access) (lockedActivity, error) {
-	return db.SelectOne[lockedActivity](ctx, `SELECT user_id, sector_id, activity_type_id, is_test FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?) FOR UPDATE`, id, a.Beta, a.Beta, userID)
+	return db.SelectOne[lockedActivity](ctx, `SELECT user_id, sector_id, activity_type_id, is_test, status FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?) FOR UPDATE`, id, a.Beta, a.Beta, userID)
 }
 
 func checkCatalogs(ctx context.Context, f *ActivityForm, old lockedActivity, beta bool) error {
@@ -466,15 +504,20 @@ func failure(err error) *web.Response {
 	return web.Fail(err)
 }
 
-func Store(r *web.Request) *web.Response     { return save(r, true, false) }
-func Update(r *web.Request) *web.Response    { return save(r, false, false) }
-func APIStore(r *web.Request) *web.Response  { return save(r, true, true) }
-func APIUpdate(r *web.Request) *web.Response { return save(r, false, true) }
+func Store(r *web.Request) *web.Response     { return save(r, true, false, false) }
+func Update(r *web.Request) *web.Response    { return save(r, false, false, false) }
+func APIStore(r *web.Request) *web.Response  { return save(r, true, true, false) }
+func APIUpdate(r *web.Request) *web.Response { return save(r, false, true, false) }
 
-func save(r *web.Request, creating, mobile bool) *web.Response {
+func AgendaComplete(r *web.Request) *web.Response { return save(r, false, false, true) }
+
+func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 	actor, a, denied := authorize(r)
 	if denied != nil {
 		return denied
+	}
+	if completing && (!a.AgendaView || !a.AgendaComplete) {
+		return web.Abort(http.StatusForbidden)
 	}
 	if creating && (!a.Create || !a.canView(true)) {
 		return web.Abort(http.StatusForbidden)
@@ -501,6 +544,9 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 		a, err := permissions(ctx, actor.ID)
 		if err != nil {
 			return err
+		}
+		if completing && (!a.AgendaView || !a.AgendaComplete) {
+			return errForbidden
 		}
 		var old lockedActivity
 		if creating {
@@ -532,6 +578,14 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 				return errForbidden
 			}
 		}
+		if !creating {
+			if completing && old.Status != "programada" && old.Status != "pospuesta" {
+				return invalid("status", "Esta actividad ya no está pendiente de realización.")
+			}
+			if !completing && old.Status != "realizada" {
+				return invalid("status", "Gestiona esta actividad desde la agenda.")
+			}
+		}
 		if err := checkCatalogs(ctx, &form, old, a.Beta); err != nil {
 			return err
 		}
@@ -539,7 +593,7 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 		if err != nil {
 			return err
 		}
-		changeLocation, lat, lon, source, accuracy, locationReason, err := location(&form, a, creating && !a.Beta)
+		changeLocation, lat, lon, source, accuracy, locationReason, err := location(&form, a, completing || (creating && !a.Beta))
 		if err != nil {
 			return err
 		}
@@ -554,6 +608,12 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 				return err
 			}
 			return audit(ctx, r, actor, "actividades.crear", id, fmt.Sprintf("Registro de actividad; fecha manual: %t; origen de ubicación: %s", date != nil, form.LocationSource))
+		}
+		if completing {
+			_, err = db.Exec(ctx, `UPDATE activities SET scheduled_at=COALESCE(scheduled_at,activity_at),activity_at=COALESCE(?,UTC_TIMESTAMP(6)),date_override_reason=? WHERE id=?`, date, dateReason, id)
+			if err != nil {
+				return err
+			}
 		}
 		_, err = db.Exec(ctx, `UPDATE activities SET sector_id=?,activity_type_id=?,status=?,municipality=?,place=?,street=?,street_number=?,neighborhood=?,liaison=?,description=?,attendees=?,children=?,students=?,attendance_notes=?,agreements=?,updated_by=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, form.SectorID, form.ActivityTypeID, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), actor.ID, id)
 		if err != nil {
@@ -577,6 +637,9 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 				return err
 			}
 		}
+		if completing {
+			return audit(ctx, r, actor, "agenda.realizar", id, "Actividad de agenda realizada; se conservaron su folio y fecha programada")
+		}
 		return audit(ctx, r, actor, "actividades.editar", id, fmt.Sprintf("Actualización de actividad; fecha modificada: %t; ubicación modificada: %t", date != nil, changeLocation))
 	})
 	if err != nil {
@@ -590,7 +653,7 @@ func save(r *web.Request, creating, mobile bool) *web.Response {
 		return web.JSON(map[string]any{"id": id, "message": "Actividad guardada correctamente."}).WithStatus(status).WithHeader("Cache-Control", "private, no-store")
 	}
 	r.Session().Flash("status", "Actividad guardada correctamente.")
-	if creating {
+	if creating || completing {
 		return web.Redirect(baseURL + "?created_activity=" + strconv.FormatInt(id, 10))
 	}
 	return web.Redirect(baseURL)
@@ -633,6 +696,9 @@ func destroy(r *web.Request, mobile bool) *web.Response {
 		}
 		if !a.canView(old.UserID == actor.ID) {
 			return errHidden
+		}
+		if old.Status != "realizada" {
+			return invalid("deletion_reason", "Cancela la cita desde la agenda para conservar su historial.")
 		}
 		_, err = db.Exec(ctx, `UPDATE activities SET deleted_at=UTC_TIMESTAMP(6),deleted_by=?,deletion_reason=?,updated_at=UTC_TIMESTAMP(6),updated_by=? WHERE id=?`, actor.ID, reason, actor.ID, id)
 		if err != nil {

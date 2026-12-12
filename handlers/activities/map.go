@@ -41,15 +41,16 @@ type MapResult struct {
 	Limit  int        `json:"limit"`
 }
 
-func MapIndex(r *web.Request) *web.Response    { return mapIndex(r, false) }
-func APIMapIndex(r *web.Request) *web.Response { return mapIndex(r, true) }
+func MapIndex(r *web.Request) *web.Response    { return mapIndex(r, false, false) }
+func APIMapIndex(r *web.Request) *web.Response { return mapIndex(r, true, false) }
+func APICatalogs(r *web.Request) *web.Response { return mapIndex(r, true, true) }
 
-func mapIndex(r *web.Request, mobile bool) *web.Response {
+func mapIndex(r *web.Request, mobile, catalogsOnly bool) *web.Response {
 	actor, a, failure := authorize(r)
 	if failure != nil {
 		return failure
 	}
-	if !a.ViewOwn && !a.ViewAll {
+	if (!catalogsOnly && !a.Map) || (!a.ViewOwn && !a.ViewAll) {
 		return web.Abort(http.StatusForbidden)
 	}
 	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors WHERE is_test=? ORDER BY name`, a.Beta)
@@ -84,7 +85,7 @@ func MapPoints(r *web.Request) *web.Response {
 	if failure != nil {
 		return failure
 	}
-	if !a.ViewOwn && !a.ViewAll {
+	if !a.Map || (!a.ViewOwn && !a.ViewAll) {
 		return web.Abort(http.StatusForbidden)
 	}
 	bad := func(message string) *web.Response {
@@ -103,7 +104,7 @@ func MapPoints(r *web.Request) *web.Response {
 	if south < -90 || north > 90 || west < -180 || east > 180 || south >= north || west >= east {
 		return bad("Límites del mapa inválidos.")
 	}
-	where := ` FROM activities a WHERE a.deleted_at IS NULL AND a.is_test=?`
+	where := ` FROM activities a WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=?`
 	args := []any{a.Beta}
 	if !a.ViewAll || q.Get("own") == "1" {
 		where += ` AND a.user_id = ?`

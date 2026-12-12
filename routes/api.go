@@ -31,7 +31,7 @@ func API(route *routing.Router, cfg *config.Config) {
 	protected.Get("/dashboard", dashboard.APIShow).Name("api.v1.dashboard")
 	protected.Post("/dashboard/feed", dashboard.Feed).Name("api.v1.dashboard.feed")
 
-	protected.Get("/catalogs", activities.APIMapIndex).Name("api.v1.catalogs")
+	protected.Get("/catalogs", activities.APICatalogs).Name("api.v1.catalogs")
 	protected.Get("/activities/map", activities.APIMapIndex).Name("api.v1.activities.map")
 	protected.Get("/activities/map/points", activities.MapPoints).Name("api.v1.activities.map.points")
 	protected.Post("/activities/reverse-geocode", activities.ReverseGeocode).Name("api.v1.activities.reverse_geocode")

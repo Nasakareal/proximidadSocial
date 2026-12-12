@@ -68,7 +68,7 @@ func PhotosIndex(r *web.Request) *web.Response {
 	if err != nil || id <= 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?)`, id, a.Beta, a.Beta, actor.ID)
+	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL AND status='realizada' AND is_test=? AND (?=0 OR user_id=?)`, id, a.Beta, a.Beta, actor.ID)
 	if err != nil {
 		return failure(err)
 	}
@@ -82,7 +82,7 @@ func PhotosIndex(r *web.Request) *web.Response {
 			return web.Abort(http.StatusBadRequest)
 		}
 	}
-	items, err := db.Select[photoItem](r, `SELECT p.id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.deleted_at IS NULL AND a.is_test=? AND a.id=? AND (? OR a.user_id=?) AND (?=0 OR p.id<?) ORDER BY p.id DESC LIMIT 25`, a.Beta, id, a.ViewAll, actor.ID, before, before)
+	items, err := db.Select[photoItem](r, `SELECT p.id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND a.id=? AND (? OR a.user_id=?) AND (?=0 OR p.id<?) ORDER BY p.id DESC LIMIT 25`, a.Beta, id, a.ViewAll, actor.ID, before, before)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -112,7 +112,7 @@ func PhotoShow(r *web.Request) *web.Response {
 	}
 	item, err := db.SelectOne[struct {
 		StoragePath string `json:"storage_path"`
-	}](r, `SELECT p.storage_path FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE p.id=? AND a.id=? AND a.deleted_at IS NULL AND a.is_test=? AND (? OR a.user_id=?)`, photoID, id, a.Beta, a.ViewAll, actor.ID)
+	}](r, `SELECT p.storage_path FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE p.id=? AND a.id=? AND a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND (? OR a.user_id=?)`, photoID, id, a.Beta, a.ViewAll, actor.ID)
 	if err != nil {
 		return failure(err)
 	}
@@ -141,7 +141,7 @@ func PhotoStore(r *web.Request) *web.Response {
 	if err != nil || id <= 0 {
 		return web.Abort(http.StatusNotFound)
 	}
-	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL AND is_test=? AND (?=0 OR user_id=?)`, id, a.Beta, a.Beta, actor.ID)
+	owner, err := db.SelectOne[int64](r, `SELECT user_id FROM activities WHERE id=? AND deleted_at IS NULL AND status='realizada' AND is_test=? AND (?=0 OR user_id=?)`, id, a.Beta, a.Beta, actor.ID)
 	if err != nil {
 		return failure(err)
 	}
@@ -206,6 +206,9 @@ func PhotoStore(r *web.Request) *web.Response {
 		}
 		if !current.canEdit(own) {
 			return errForbidden
+		}
+		if old.Status != "realizada" {
+			return invalid("image", "Registra la realización de la actividad antes de adjuntar evidencias.")
 		}
 		if current.Beta {
 			if _, err := db.SelectOne[int64](ctx, `SELECT user_id FROM beta_testers WHERE user_id=? AND is_active=1 AND expires_at>NOW() FOR UPDATE`, actor.ID); err != nil {
