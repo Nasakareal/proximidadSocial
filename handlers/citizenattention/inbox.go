@@ -253,15 +253,15 @@ func Update(r *web.Request) *web.Response {
 			}
 			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET assigned_user_id=NULL,status='nueva' WHERE id=?`, id)
 		case "close":
+			if c.Status == "cerrada" {
+				return stale
+			}
 			if !g["cerrar"] {
 				return denied
 			}
 			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET status='cerrada' WHERE id=?`, id)
 		case "reopen":
-			if !g["cerrar"] {
-				return denied
-			}
-			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET status=IF(assigned_user_id IS NULL,'nueva','en_atencion') WHERE id=?`, id)
+			return stale
 		default:
 			return invalid
 		}

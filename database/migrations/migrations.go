@@ -31,4 +31,5 @@ var All = []db.Migration{
 	{Name: "2026_12_11_200000_create_gender_cases", Run: createGenderCases},
 	{Name: "2026_12_11_200100_seed_gender_permissions", Run: seedGenderPermissions},
 	{Name: "2026_12_11_210000_create_citizen_attention", Run: createCitizenAttention},
+	{Name: "2026_12_11_220000_separate_citizen_requests", Run: separateCitizenRequests},
 }

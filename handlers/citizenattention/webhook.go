@@ -94,20 +94,54 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 	var outID, conversationID int64
 	var action botAction
 	e = db.Transaction(ctx, func(ctx context.Context) error {
-		if _, e := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id`, h, phone); e != nil {
+		if _, e := db.Exec(ctx, `INSERT INTO citizen_contacts(contact_hash) VALUES (?) ON DUPLICATE KEY UPDATE contact_hash=contact_hash`, h); e != nil {
 			return e
 		}
-		c, e := db.SelectOne[contact](ctx, `SELECT id,last_inbound,last_menu,auto_opt_out,status,COALESCE(assigned_user_id,0) AS assigned FROM citizen_conversations WHERE contact_hash=? FOR UPDATE`, h)
+		pref, e := db.SelectOne[int](ctx, `SELECT auto_opt_out FROM citizen_contacts WHERE contact_hash=? FOR UPDATE`, h)
 		if e != nil {
 			return e
 		}
 		exists, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM citizen_messages WHERE external_id=?`, m.ID)
+		if e != nil || exists > 0 {
+			return e
+		}
+		rows, e := db.Select[contact](ctx, `SELECT id,last_inbound,last_menu,auto_opt_out,status,COALESCE(assigned_user_id,0) AS assigned FROM citizen_conversations WHERE contact_hash=? ORDER BY (status<>'cerrada') DESC,id DESC LIMIT 1 FOR UPDATE`, h)
 		if e != nil {
 			return e
 		}
-		if exists > 0 {
-			return nil
+		var c contact
+		if len(rows) > 0 {
+			c = rows[0]
 		}
+		if ts < c.LastInbound {
+			if c.ID == 0 {
+				return nil
+			}
+			p, err := seal(k, h+":message", text)
+			if err != nil {
+				return err
+			}
+			_, err = db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,external_id,direction,kind,payload,state,occurred) VALUES (?,?,'in',?,?,'received',?)`, c.ID, m.ID, kind, p, ts)
+			return err
+		}
+		optOut, _ := contactPreference(pref != 0, text, kind)
+		if optOut != (pref != 0) {
+			if _, e = db.Exec(ctx, `UPDATE citizen_contacts SET auto_opt_out=? WHERE contact_hash=?`, optOut, h); e != nil {
+				return e
+			}
+		}
+		if c.ID == 0 || c.Status == "cerrada" {
+			res, err := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload,auto_opt_out) VALUES (?,?,?)`, h, phone, optOut)
+			if err != nil {
+				return err
+			}
+			id, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			c = contact{ID: id, Status: "nueva"}
+		}
+		c.AutoOptOut = optOut
 		p, e := seal(k, h+":message", text)
 		if e != nil {
 			return e
@@ -115,14 +149,7 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		if _, e = db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,external_id,direction,kind,payload,state,occurred) VALUES (?,?,'in',?,?,'received',?)`, c.ID, m.ID, kind, p, ts); e != nil {
 			return e
 		}
-		if strings.EqualFold(strings.TrimSpace(text), "ALTO") {
-			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET auto_opt_out=1 WHERE id=?`, c.ID)
-			return e
-		}
-		if ts < c.LastInbound {
-			return nil
-		}
-		if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_inbound=?,assigned_user_id=IF(status='cerrada',NULL,assigned_user_id),last_menu=IF(status='cerrada',0,last_menu),status=IF(status='cerrada','nueva',status),updated_at=NOW() WHERE id=?`, ts, c.ID); e != nil {
+		if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_inbound=?,auto_opt_out=?,updated_at=NOW() WHERE id=?`, ts, optOut, c.ID); e != nil {
 			return e
 		}
 		lastOut, e := db.SelectOne[string](ctx, `SELECT COALESCE((SELECT CASE WHEN state='accepted' THEN kind WHEN state='failed' THEN 'failed' ELSE 'unconfirmed' END FROM citizen_messages WHERE conversation_id=? AND direction='out' ORDER BY id DESC LIMIT 1),'')`, c.ID)

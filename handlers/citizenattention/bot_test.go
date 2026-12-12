@@ -120,3 +120,28 @@ func TestMenuFailureAndRestart(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestContactConsent(t *testing.T) {
+	now := int64(100000)
+	s := botState{Enabled: true, Status: "nueva", LastInbound: now - 1, LastOut: "bot_receipt", OptOut: true}
+	for _, text := range []string{"Hola", "MENU", "1"} {
+		opt, restart := contactPreference(true, text, "text")
+		if !opt || restart || nextBot(s, text, "text", text, now, now).Kind != "" {
+			t.Fatal(text)
+		}
+	}
+	opt, restart := contactPreference(true, " reactivar ", "text")
+	if opt || !restart {
+		t.Fatal("explicit opt-in failed")
+	}
+	s.OptOut = opt
+	if a := nextBot(s, "REACTIVAR", "text", "REACTIVAR", now, now); a.Kind != "menu" {
+		t.Fatal(a)
+	}
+	if opt, _ := contactPreference(false, "ALTO", "text"); !opt {
+		t.Fatal("opt-out failed")
+	}
+	if opt, _ := contactPreference(true, "REACTIVAR", "selection"); !opt {
+		t.Fatal("nontext opt-in")
+	}
+}
