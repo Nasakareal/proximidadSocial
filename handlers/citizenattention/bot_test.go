@@ -1,0 +1,95 @@
+package citizenattention
+
+import (
+	"encoding/json"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestInteractiveMenuPayload(t *testing.T) {
+	p := menuPayload()
+	if p["type"] != "interactive" {
+		t.Fatal("missing interactive message")
+	}
+	i := p["interactive"].(map[string]any)
+	a := i["action"].(map[string]any)
+	rows := a["sections"].([]map[string]any)[0]["rows"].([]map[string]string)
+	if i["type"] != "list" || len(rows) != 5 || utf8.RuneCountInString(a["button"].(string)) > 20 || utf8.RuneCountInString(menu) > 1024 {
+		t.Fatal("invalid list payload")
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if seen[row["id"]] || utf8.RuneCountInString(row["title"]) > 24 || menuCategory(row["id"]) == "" {
+			t.Fatal("invalid list row", row)
+		}
+		seen[row["id"]] = true
+	}
+}
+
+func TestInteractiveSelection(t *testing.T) {
+	var m incoming
+	if err := json.Unmarshal([]byte(`{"type":"interactive","interactive":{"type":"list_reply","list_reply":{"id":"ac_general","title":"Untrusted title"}}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	text, kind, selection := incomingContent(m)
+	if text != "Atención ciudadana" || kind != "selection" || selection != "ac_general" {
+		t.Fatal(text, kind, selection)
+	}
+	m.Interactive.ListReply.ID = "unknown"
+	if _, kind, selection := incomingContent(m); kind != "unsupported" || selection != "" {
+		t.Fatal("unknown ID accepted")
+	}
+}
+
+func TestBotJourney(t *testing.T) {
+	now := int64(100000)
+	s := botState{Enabled: true, Status: "nueva"}
+	if a := nextBot(s, "Hola", "text", "Hola", now, now); a.Kind != "menu" {
+		t.Fatal(a)
+	}
+	s.LastMenu, s.LastInbound, s.LastOut = now, now, "menu"
+	for _, o := range options {
+		a := nextBot(s, o.Title, "selection", o.ID, now+1, now+1)
+		if a.Category != o.Category || a.Text == "" || a.Kind == "" {
+			t.Fatal(o.ID, a)
+		}
+		if b := nextBot(s, o.Number, "text", o.Number, now+1, now+1); b != a {
+			t.Fatal("number fallback", b)
+		}
+		if (o.Category == "especializada" || o.Category == "personal") && a.Kind != "bot_receipt" {
+			t.Fatal("sensitive/direct path must hand off immediately")
+		}
+	}
+	s.LastOut = "bot_prompt"
+	if a := nextBot(s, "Necesito información", "text", "Necesito información", now+2, now+2); a.Kind != "bot_receipt" {
+		t.Fatal(a)
+	}
+	s.LastOut = "bot_receipt"
+	if a := nextBot(s, "Gracias", "text", "Gracias", now+3, now+3); a.Kind != "" {
+		t.Fatal("extra reply", a)
+	}
+	if a := nextBot(s, "MENU", "text", "MENU", now+11, now+11); a.Kind != "menu" {
+		t.Fatal("menu restart", a)
+	}
+}
+
+func TestBotGuards(t *testing.T) {
+	now := int64(100000)
+	s := botState{Enabled: true, Status: "nueva", LastInbound: now - 20, LastMenu: now - 20, LastOut: "menu"}
+	for _, update := range []func(*botState){func(s *botState) { s.OptOut = true }, func(s *botState) { s.Enabled = false }, func(s *botState) { s.Assigned = 1 }, func(s *botState) { s.Status = "en_atencion" }} {
+		v := s
+		update(&v)
+		if a := nextBot(v, "1", "text", "1", now, now); a.Kind != "" {
+			t.Fatal(a)
+		}
+	}
+	if a := nextBot(s, "ALTO", "text", "ALTO", now, now); a.Kind != "" {
+		t.Fatal(a)
+	}
+	if a := nextBot(s, "1", "text", "1", now-86400, now); a.Kind != "" {
+		t.Fatal(a)
+	}
+	if a := nextBot(s, "1", "text", "1", now-21, now); a.Kind != "" {
+		t.Fatal(a)
+	}
+}

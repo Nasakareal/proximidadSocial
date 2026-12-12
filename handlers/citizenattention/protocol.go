@@ -17,8 +17,6 @@ import (
 	"time"
 )
 
-const menu = "Guardia Civil Michoacán | Atención institucional\nSi existe peligro inmediato, llama al 911. Este chat no sustituye a emergencias.\nSi es seguro para ti escribir, selecciona una opción:\n1. Atención ciudadana\n2. Atención especializada\n3. Pláticas o talleres\n4. Seguimiento de solicitud\n5. Hablar con personal\nNo envíes documentos ni información sensible hasta recibir orientación. Escribe ALTO para dejar de recibir mensajes."
-
 var digits = regexp.MustCompile(`^[0-9]{7,15}$`)
 var versionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+$`)
 var idPattern = regexp.MustCompile(`^[0-9]+$`)
@@ -57,21 +55,6 @@ func staffNumber(phone string) bool {
 	return false
 }
 func canSend(last, now int64) bool { return last > 0 && last <= now && now-last < 24*60*60 }
-func menuCategory(text string) string {
-	switch strings.TrimSpace(text) {
-	case "1":
-		return "general"
-	case "2":
-		return "especializada"
-	case "3":
-		return "talleres"
-	case "4":
-		return "seguimiento"
-	case "5":
-		return "personal"
-	}
-	return ""
-}
 func configured() bool {
 	_, e := key()
 	return e == nil && os.Getenv("WHATSAPP_APP_SECRET") != "" && os.Getenv("WHATSAPP_VERIFY_TOKEN") != "" && os.Getenv("WHATSAPP_ACCESS_TOKEN") != "" && versionPattern.MatchString(os.Getenv("WHATSAPP_API_VERSION")) && idPattern.MatchString(os.Getenv("WHATSAPP_PHONE_NUMBER_ID")) && idPattern.MatchString(os.Getenv("WHATSAPP_BUSINESS_ACCOUNT_ID"))
@@ -91,6 +74,15 @@ type incoming struct {
 	Text      struct {
 		Body string `json:"body"`
 	} `json:"text"`
+	Interactive struct {
+		Type      string `json:"type"`
+		ListReply struct {
+			ID string `json:"id"`
+		} `json:"list_reply"`
+		ButtonReply struct {
+			ID string `json:"id"`
+		} `json:"button_reply"`
+	} `json:"interactive"`
 }
 
 func (m incoming) valid(now int64) (int64, bool) {
@@ -120,11 +112,20 @@ type result struct {
 }
 
 func sendText(ctx context.Context, phone, text string) result {
+	return sendMessage(ctx, phone, map[string]any{"type": "text", "text": map[string]any{"body": text, "preview_url": false}})
+}
+func sendMenu(ctx context.Context, phone string) result {
+	return sendMessage(ctx, phone, menuPayload())
+}
+func sendMessage(ctx context.Context, phone string, payload map[string]any) result {
 	v, id := os.Getenv("WHATSAPP_API_VERSION"), os.Getenv("WHATSAPP_PHONE_NUMBER_ID")
 	if !digits.MatchString(phone) || !versionPattern.MatchString(v) || !idPattern.MatchString(id) || os.Getenv("WHATSAPP_ACCESS_TOKEN") == "" {
 		return result{State: "failed"}
 	}
-	body, e := json.Marshal(map[string]any{"messaging_product": "whatsapp", "recipient_type": "individual", "to": phone, "type": "text", "text": map[string]any{"body": text, "preview_url": false}})
+	payload["messaging_product"] = "whatsapp"
+	payload["recipient_type"] = "individual"
+	payload["to"] = phone
+	body, e := json.Marshal(payload)
 	if e != nil {
 		return result{State: "failed"}
 	}

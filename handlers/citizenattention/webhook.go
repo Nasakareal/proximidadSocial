@@ -85,16 +85,12 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 	if e != nil {
 		return e
 	}
-	text := m.Text.Body
-	kind := "text"
-	if m.Type != "text" {
-		kind = "unsupported"
-		text = "Mensaje no textual recibido. No se descargó el archivo."
-	}
+	text, kind, selection := incomingContent(m)
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 16000 {
 		return errors.New("invalid message")
 	}
 	var outID int64
+	var action botAction
 	e = db.Transaction(ctx, func(ctx context.Context) error {
 		if _, e := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id`, h, phone); e != nil {
 			return e
@@ -127,21 +123,24 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_inbound=?,status=IF(status='cerrada',IF(assigned_user_id IS NULL,'nueva','en_atencion'),status),updated_at=NOW() WHERE id=?`, ts, c.ID); e != nil {
 			return e
 		}
-		if !c.AutoOptOut && c.LastMenu > 0 && ts >= c.LastMenu && ts-c.LastMenu < 86400 && c.Status != "en_atencion" {
-			if cat := menuCategory(text); cat != "" {
-				_, e = db.Exec(ctx, `UPDATE citizen_conversations SET category=? WHERE id=?`, cat, c.ID)
-				return e
-			}
-		}
-		explicitMenu := strings.EqualFold(strings.TrimSpace(text), "MENU") || strings.EqualFold(strings.TrimSpace(text), "MENÚ")
-		if c.AutoOptOut || !autoMenu() || !canSend(ts, now) || (c.LastInbound > 0 && !explicitMenu) || c.Assigned != 0 || (c.LastMenu > 0 && now-c.LastMenu < 60) {
-			return nil
-		}
-		p, e = seal(k, h+":message", menu)
+		lastOut, e := db.SelectOne[string](ctx, `SELECT COALESCE((SELECT kind FROM citizen_messages WHERE conversation_id=? AND direction='out' ORDER BY id DESC LIMIT 1),'')`, c.ID)
 		if e != nil {
 			return e
 		}
-		res, e := db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,direction,kind,payload,state,occurred) VALUES (?,'out','menu',?,'pending',?)`, c.ID, p, now)
+		action = nextBot(botState{LastInbound: c.LastInbound, LastMenu: c.LastMenu, Assigned: c.Assigned, Status: c.Status, LastOut: lastOut, OptOut: c.AutoOptOut, Enabled: autoMenu()}, text, kind, selection, ts, now)
+		if action.Kind == "" {
+			return nil
+		}
+		if action.Category != "" {
+			if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET category=? WHERE id=?`, action.Category, c.ID); e != nil {
+				return e
+			}
+		}
+		p, e = seal(k, h+":message", action.Text)
+		if e != nil {
+			return e
+		}
+		res, e := db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,direction,kind,payload,state,occurred) VALUES (?,'out',?,?,'pending',?)`, c.ID, action.Kind, p, now)
 		if e != nil {
 			return e
 		}
@@ -149,14 +148,21 @@ func receiveOne(ctx context.Context, k []byte, m incoming) error {
 		if e != nil {
 			return e
 		}
-		_, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_menu=? WHERE id=?`, now, c.ID)
+		if action.Kind == "menu" {
+			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_menu=? WHERE id=?`, now, c.ID)
+		}
 		return e
 	})
 	if e != nil {
 		return e
 	}
 	if outID > 0 {
-		res := sendText(ctx, m.From, menu)
+		var res result
+		if action.Kind == "menu" {
+			res = sendMenu(ctx, m.From)
+		} else {
+			res = sendText(ctx, m.From, action.Text)
+		}
 		return markSent(ctx, outID, res)
 	}
 	return nil
