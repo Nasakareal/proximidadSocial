@@ -13,6 +13,7 @@ import (
 	"app/handlers/activitycatalogs"
 	authHandler "app/handlers/auth"
 	"app/handlers/betatesters"
+	"app/handlers/citizenattention"
 	"app/handlers/dashboard"
 	"app/handlers/gendercases"
 	"app/handlers/settings"
@@ -71,6 +72,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Put("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesUpdate).Name("settings.activity_catalogs.types.update")
 		route.Delete("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesDestroy).Name("settings.activity_catalogs.types.destroy")
 
+		route.Get("/citizen-attention", citizenattention.Index).Name("citizen_attention.index")
+		route.Get("/citizen-attention/list", citizenattention.List).Name("citizen_attention.list")
+		route.Get("/citizen-attention/{id}", citizenattention.Detail).Name("citizen_attention.detail")
+		route.Put("/citizen-attention/{id}", citizenattention.Update).Name("citizen_attention.update")
+		route.Post("/citizen-attention/{id}/reply", citizenattention.Reply).Name("citizen_attention.reply")
 		route.Get("/gender-cases", gendercases.Index).Name("gender_cases.index")
 		route.Get("/gender-cases/list", gendercases.List).Name("gender_cases.list")
 		route.Get("/gender-cases/statistics", gendercases.Stats).Name("gender_cases.statistics")

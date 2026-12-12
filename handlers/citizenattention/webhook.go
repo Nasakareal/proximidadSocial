@@ -1,0 +1,171 @@
+package citizenattention
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"go.laravel.com/db"
+	"go.laravel.com/web"
+	"io"
+	"os"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+func Verify(r *web.Request) *web.Response {
+	q := r.URL.Query()
+	token := os.Getenv("WHATSAPP_VERIFY_TOKEN")
+	challenge := q.Get("hub.challenge")
+	if token == "" || q.Get("hub.mode") != "subscribe" || subtle.ConstantTimeCompare([]byte(token), []byte(q.Get("hub.verify_token"))) != 1 || challenge == "" || len(challenge) > 256 {
+		return web.Abort(403)
+	}
+	return web.Text(challenge).WithHeader("Cache-Control", "no-store")
+}
+func Receive(r *web.Request) *web.Response {
+	if !enabled() || !configured() {
+		return web.Abort(503)
+	}
+	raw, e := io.ReadAll(io.LimitReader(r.Body, 2<<20+1))
+	if e != nil || len(raw) > 2<<20 {
+		return web.Abort(413)
+	}
+	if !signatureOK(os.Getenv("WHATSAPP_APP_SECRET"), r.Header.Get("X-Hub-Signature-256"), raw) {
+		return web.Abort(403)
+	}
+	var env envelope
+	if json.Unmarshal(raw, &env) != nil {
+		return web.Abort(400)
+	}
+	if env.Object != "whatsapp_business_account" {
+		return web.Text("OK")
+	}
+	k, e := key()
+	if e != nil {
+		return web.Abort(503)
+	}
+	for _, entry := range env.Entry {
+		if entry.ID != os.Getenv("WHATSAPP_BUSINESS_ACCOUNT_ID") {
+			continue
+		}
+		for _, change := range entry.Changes {
+			if change.Field != "messages" || change.Value.Metadata.PhoneID != os.Getenv("WHATSAPP_PHONE_NUMBER_ID") {
+				continue
+			}
+			for _, msg := range change.Value.Messages {
+				if e = receiveOne(r, k, msg); e != nil {
+					return web.Abort(503)
+				}
+			}
+		}
+	}
+	return web.Text("OK")
+}
+
+type contact struct {
+	ID           int64
+	LastInbound  int64
+	LastMenu     int64
+	Status       string
+	Assigned     int64
+	ContactHash  string
+	PhonePayload string
+	AutoOptOut   bool
+}
+
+func receiveOne(ctx context.Context, k []byte, m incoming) error {
+	now := time.Now().Unix()
+	ts, valid := m.valid(now)
+	if !valid || staffNumber(m.From) {
+		return nil
+	}
+	h := contactHash(k, m.From)
+	phone, e := seal(k, h+":phone", m.From)
+	if e != nil {
+		return e
+	}
+	text := m.Text.Body
+	kind := "text"
+	if m.Type != "text" {
+		kind = "unsupported"
+		text = "Mensaje no textual recibido. No se descargó el archivo."
+	}
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 16000 {
+		return errors.New("invalid message")
+	}
+	var outID int64
+	e = db.Transaction(ctx, func(ctx context.Context) error {
+		if _, e := db.Exec(ctx, `INSERT INTO citizen_conversations(contact_hash,phone_payload) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id`, h, phone); e != nil {
+			return e
+		}
+		c, e := db.SelectOne[contact](ctx, `SELECT id,last_inbound,last_menu,auto_opt_out,status,COALESCE(assigned_user_id,0) AS assigned FROM citizen_conversations WHERE contact_hash=? FOR UPDATE`, h)
+		if e != nil {
+			return e
+		}
+		exists, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM citizen_messages WHERE external_id=?`, m.ID)
+		if e != nil {
+			return e
+		}
+		if exists > 0 {
+			return nil
+		}
+		p, e := seal(k, h+":message", text)
+		if e != nil {
+			return e
+		}
+		if _, e = db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,external_id,direction,kind,payload,state,occurred) VALUES (?,?,'in',?,?,'received',?)`, c.ID, m.ID, kind, p, ts); e != nil {
+			return e
+		}
+		if strings.EqualFold(strings.TrimSpace(text), "ALTO") {
+			_, e = db.Exec(ctx, `UPDATE citizen_conversations SET auto_opt_out=1 WHERE id=?`, c.ID)
+			return e
+		}
+		if ts < c.LastInbound {
+			return nil
+		}
+		if _, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_inbound=?,status=IF(status='cerrada',IF(assigned_user_id IS NULL,'nueva','en_atencion'),status),updated_at=NOW() WHERE id=?`, ts, c.ID); e != nil {
+			return e
+		}
+		if !c.AutoOptOut && c.LastMenu > 0 && ts >= c.LastMenu && ts-c.LastMenu < 86400 && c.Status != "en_atencion" {
+			if cat := menuCategory(text); cat != "" {
+				_, e = db.Exec(ctx, `UPDATE citizen_conversations SET category=? WHERE id=?`, cat, c.ID)
+				return e
+			}
+		}
+		explicitMenu := strings.EqualFold(strings.TrimSpace(text), "MENU") || strings.EqualFold(strings.TrimSpace(text), "MENÚ")
+		if c.AutoOptOut || !autoMenu() || !canSend(ts, now) || (c.LastInbound > 0 && !explicitMenu) || c.Assigned != 0 || (c.LastMenu > 0 && now-c.LastMenu < 60) {
+			return nil
+		}
+		p, e = seal(k, h+":message", menu)
+		if e != nil {
+			return e
+		}
+		res, e := db.Exec(ctx, `INSERT INTO citizen_messages(conversation_id,direction,kind,payload,state,occurred) VALUES (?,'out','menu',?,'pending',?)`, c.ID, p, now)
+		if e != nil {
+			return e
+		}
+		outID, e = res.LastInsertId()
+		if e != nil {
+			return e
+		}
+		_, e = db.Exec(ctx, `UPDATE citizen_conversations SET last_menu=? WHERE id=?`, now, c.ID)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	if outID > 0 {
+		res := sendText(ctx, m.From, menu)
+		return markSent(ctx, outID, res)
+	}
+	return nil
+}
+func markSent(ctx context.Context, id int64, res result) error {
+	var ext any
+	if res.ID != "" {
+		ext = res.ID
+	}
+	_, e := db.Exec(ctx, `UPDATE citizen_messages SET state=?,external_id=? WHERE id=? AND state='pending'`, res.State, ext, id)
+	return e
+}

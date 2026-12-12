@@ -30,6 +30,7 @@ func Options() laravel.Options {
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			m.Proxies = []string{"127.0.0.1"}
 			m.Web.Append(auth.Session[models.User]{})
 
 			m.Web.Append(inertia.Middleware{
@@ -60,7 +61,7 @@ func share(r *web.Request) (inertia.Props, error) {
 	}
 	if user := models.CurrentUser(r); user != nil {
 		grants := map[string]bool{}
-		for _, permission := range []string{"actividades.ver", "actividades.ver_todas", "actividades.mapa_ver", "actividades.estadisticas_ver", "agenda.ver", "metas_poa.ver", "violencia_genero.ver"} {
+		for _, permission := range []string{"actividades.ver", "actividades.ver_todas", "actividades.mapa_ver", "actividades.estadisticas_ver", "agenda.ver", "metas_poa.ver", "violencia_genero.ver", "atencion_ciudadana.ver", "atencion_ciudadana.datos_sensibles"} {
 			allowed, err := services.HasPermission(r, user.ID, permission)
 			if err != nil {
 				return nil, err

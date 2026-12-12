@@ -3,6 +3,7 @@ package routes
 import (
 	"app/handlers/activities"
 	"app/handlers/api"
+	"app/handlers/citizenattention"
 	"app/handlers/dashboard"
 	"app/middleware"
 
@@ -14,6 +15,8 @@ import (
 
 func API(route *routing.Router, cfg *config.Config) {
 	route.Get("/version", version)
+	route.Get("/whatsapp/webhook", citizenattention.Verify).Name("whatsapp.verify")
+	route.Post("/whatsapp/webhook", citizenattention.Receive).Name("whatsapp.receive")
 
 	v1 := route.Prefix("/v1")
 

@@ -97,6 +97,7 @@ const navigation: {
                         { name: 'Metas y cumplimiento del POA', icon: 'chart', href: '/activities/goals', permission: 'metas_poa.ver' },
                     ],
                 },
+                { name: 'Atención ciudadana', icon: 'message', href: '/citizen-attention', permission: 'atencion_ciudadana.ver' },
                 { name: 'Violencia de género', icon: 'shield', href: '/gender-cases', permission: 'violencia_genero.ver' },
             ],
         },
@@ -130,7 +131,8 @@ export default function AppLayout({
     const { url, props } = usePage();
     const grants = (props.operationPermissions ?? {}) as Record<string, boolean>;
     const canViewActivities = grants['actividades.ver'] === true || grants['actividades.ver_todas'] === true;
-    const canViewOperation = canViewActivities || grants['metas_poa.ver'] === true || grants['violencia_genero.ver'] === true;
+    const canViewCitizenAttention = grants['atencion_ciudadana.ver'] === true && grants['atencion_ciudadana.datos_sensibles'] === true;
+    const canViewOperation = canViewCitizenAttention || canViewActivities || grants['metas_poa.ver'] === true || grants['violencia_genero.ver'] === true;
     const showChild = (child: NavigationItem) => child.permission === 'metas_poa.ver' ? grants[child.permission] === true : canViewActivities && (!child.permission || grants[child.permission] === true);
     const currentPath = url.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
     const activitiesActive = currentPath === '/activities' || currentPath.startsWith('/activities/');
@@ -354,6 +356,7 @@ export default function AppLayout({
                                 <div className="space-y-1">
 
                                     {group.items.map(item => {
+                                        if (item.href === '/citizen-attention' && !canViewCitizenAttention) return null;
                                         if (item.permission && grants[item.permission] !== true) return null;
                                         if (item.children) {
                                             if (!item.children.some(showChild)) return null;
