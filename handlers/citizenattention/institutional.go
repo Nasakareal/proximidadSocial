@@ -86,6 +86,9 @@ func institutionalReply(ctx context.Context, id int64, command, term string) (st
 	}
 	return "Escribe MENU para consultar las opciones disponibles.", nil
 }
+
+const institutionalRoleEligibility = `EXISTS (SELECT 1 FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=u.id AND r.is_active=1 AND r.name <> 'beta_tester') AND NOT EXISTS (SELECT 1 FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=u.id AND r.name = 'beta_tester')`
+
 func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool, error) {
 	exists, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM whatsapp_institutional_events WHERE message_id=?`, m.ID)
 	if e != nil || exists > 0 {
@@ -95,7 +98,7 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 	if !ok {
 		return false, nil
 	}
-	rows, e := db.Select[institutionalUser](ctx, `SELECT u.id,u.name FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.phone=? AND EXISTS (SELECT 1 FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=u.id AND r.is_active=1 AND r.name NOT IN ('super_admin','beta_tester')) AND NOT EXISTS (SELECT 1 FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=u.id AND r.name IN ('super_admin','beta_tester'))`, phone)
+	rows, e := db.Select[institutionalUser](ctx, `SELECT u.id,u.name FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.phone=? AND `+institutionalRoleEligibility, phone)
 	if e != nil || len(rows) == 0 {
 		return false, e
 	}
@@ -126,7 +129,7 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 		if e != nil || count > 0 {
 			return e
 		}
-		n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations WHERE user_id=? AND phone=?`, u.ID, phone)
+		n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.phone=? AND `+institutionalRoleEligibility, u.ID, phone)
 		if e != nil || n != 1 {
 			return e
 		}
@@ -156,7 +159,7 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 	if !claimed {
 		return true, nil
 	}
-	n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations WHERE user_id=? AND phone=?`, u.ID, phone)
+	n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.phone=? AND `+institutionalRoleEligibility, u.ID, phone)
 	if e != nil {
 		return true, e
 	}
