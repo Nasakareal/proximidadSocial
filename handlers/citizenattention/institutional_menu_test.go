@@ -28,7 +28,7 @@ func TestInstitutionalNativeMenu(t *testing.T) {
 		t.Fatal("invalid header, footer or body length")
 	}
 	rows := sections[0]["rows"].([]map[string]string)
-	if len(rows) != 6 || len(rows) > 10 {
+	if len(rows) != len(institutionalOptions) || len(rows) > 10 {
 		t.Fatal("invalid number of options")
 	}
 	seen := map[string]bool{}

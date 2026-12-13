@@ -200,16 +200,47 @@ func List(r *web.Request) *web.Response {
 			args = append(args, v)
 		}
 	}
-	if s := strings.TrimSpace(q.Get("search")); s != "" {
-		if len(s) > 400 {
+	baseWhere := w
+	baseArgs := append([]any(nil), args...)
+	term := strings.TrimSpace(q.Get("search"))
+	if term != "" {
+		if len(term) > 400 {
 			return failure(invalid)
 		}
-		w += ` AND (LOCATE(?,CONCAT_WS(' ',nombre,ap_paterno,ap_materno))>0 OR LOCATE(?,CONCAT_WS(' ',ap_paterno,ap_materno,nombre))>0)`
-		args = append(args, s, s)
+		tokens := strings.Fields(term)
+		if len(tokens) > 8 {
+			return failure(invalid)
+		}
+		for _, v := range tokens {
+			w += ` AND LOCATE(?,CONCAT_WS(' ',nombre,ap_paterno,ap_materno))>0`
+			args = append(args, v)
+		}
 	}
 	count, e := db.SelectOne[int](r, `SELECT COUNT(*) FROM personals WHERE `+w, args...)
 	if e != nil {
 		return failure(e)
+	}
+	approximate := false
+	if count == 0 && len([]rune(term)) >= 4 {
+		candidates, e := db.Select[Row](r, `SELECT id,nombre,ap_paterno,ap_materno FROM personals WHERE `+baseWhere+` ORDER BY id LIMIT 2001`, baseArgs...)
+		if e != nil {
+			return failure(e)
+		}
+		if len(candidates) <= 2000 {
+			marks := []string{}
+			for _, candidate := range candidates {
+				if approximateName(term, strings.Join([]string{candidate.Nombre, candidate.ApPaterno, candidate.ApMaterno}, " ")) {
+					marks = append(marks, "?")
+					baseArgs = append(baseArgs, candidate.ID)
+				}
+			}
+			if len(marks) > 0 {
+				w = baseWhere + ` AND id IN (` + strings.Join(marks, ",") + `)`
+				args = baseArgs
+				count = len(marks)
+				approximate = true
+			}
+		}
 	}
 	rows, e := db.Select[Row](r, `SELECT `+columns+` FROM personals WHERE `+w+` ORDER BY ap_paterno,ap_materno,nombre,id LIMIT 25 OFFSET ?`, append(args, (p-1)*25)...)
 	if e != nil {
@@ -218,7 +249,7 @@ func List(r *web.Request) *web.Response {
 	if e = audit(r, u, 0, "listado"); e != nil {
 		return failure(e)
 	}
-	return reply(map[string]any{"rows": rows, "count": count})
+	return reply(map[string]any{"rows": rows, "count": count, "approximate": approximate})
 }
 func Detail(r *web.Request) *web.Response {
 	u, d := authorize(r, "datos_sensibles")

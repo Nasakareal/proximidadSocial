@@ -1,5 +1,5 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import AppLayout, { Icon } from '../../layouts/AppLayout';
 import type { User } from '../../layouts/AppLayout';
@@ -52,6 +52,12 @@ function downloadCsv(groups: Bucket[], dimension: Dimension, filters: Filters) {
 export default function Statistics({ user, rows, today, canExportStatistics = false, canViewAllActivities, canViewSettings, canManageSettings }: Props) {
     const grants = (usePage().props.operationPermissions ?? {}) as Record<string, boolean>;
     const [filters, setFilters] = useState<Filters>({ ...emptyFilters });
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const from = params.get('from') ?? '', to = params.get('to') ?? '';
+        const valid = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+        if (valid(from) && valid(to) && from <= to) setFilters(f => ({ ...f, from, to }));
+    }, []);
     const [metric, setMetric] = useState<Metric>('completed');
     const [granularity, setGranularity] = useState<Granularity>('month');
     const [dimension, setDimension] = useState<Dimension>('municipality');
