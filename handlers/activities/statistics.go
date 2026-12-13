@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"app/mobilehttp"
 	"net/http"
 	"time"
 
@@ -64,7 +65,7 @@ func StatisticsIndex(r *web.Request) *web.Response {
 		rows[i].Hour = local.Hour()
 		rows[i].ActivityAt = ""
 	}
-	return inertia.Render("Activities/Statistics", inertia.Props{
+	return mobilehttp.View(r, "Activities/Statistics", inertia.Props{
 		"user": actor, "rows": rows, "today": time.Now().In(zone).Format("2006-01-02"),
 		"canExportStatistics": a.StatisticsExport, "canViewActivities": true, "canViewAllActivities": a.ViewAll,
 		"canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,

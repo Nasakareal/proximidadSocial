@@ -1,6 +1,7 @@
 package users
 
 import (
+	"app/mobilehttp"
 	"context"
 	"errors"
 	"net/http"
@@ -21,16 +22,17 @@ import (
 )
 
 type UserRow struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`
-	Email      string     `json:"email"`
-	RoleNames  string     `json:"role_names"`
-	RoleCount  int        `json:"role_count"`
-	SuperAdmin bool       `json:"super_admin"`
-	CreatedAt  *time.Time `json:"created_at"`
-	UpdatedAt  *time.Time `json:"updated_at"`
-	RoleID     int64      `json:"role_id"`
-	CanManage  bool       `json:"can_manage"`
+	ID            int64      `json:"id"`
+	Name          string     `json:"name"`
+	Email         string     `json:"email"`
+	RoleNames     string     `json:"role_names"`
+	RoleCount     int        `json:"role_count"`
+	SuperAdmin    bool       `json:"super_admin"`
+	CreatedAt     *time.Time `json:"created_at"`
+	UpdatedAt     *time.Time `json:"updated_at"`
+	RoleID        int64      `json:"role_id"`
+	CanManage     bool       `json:"can_manage"`
+	WhatsappPhone string     `json:"whatsapp_phone"`
 }
 
 type RoleOption struct {
@@ -41,11 +43,12 @@ type RoleOption struct {
 }
 
 type UserForm struct {
-	Name     string `json:"name"`
-	Email    string `json:"email" transform:"lowercase"`
-	Password string `json:"password"`
-	RoleID   int64  `json:"role_id"`
-	Action   string `json:"action"`
+	Name          string `json:"name"`
+	Email         string `json:"email" transform:"lowercase"`
+	Password      string `json:"password"`
+	RoleID        int64  `json:"role_id"`
+	Action        string `json:"action"`
+	WhatsappPhone string `json:"whatsapp_phone"`
 }
 
 func (f *UserForm) Rules() validation.Rules {
@@ -179,6 +182,7 @@ func canAssignTargetRole(ctx context.Context, actorID, roleID int64) (bool, erro
 var errForbiddenAction = errors.New("accion no autorizada")
 
 var errInvalidRole = errors.New("rol no valido")
+var errWhatsappRole = errors.New("rol sin permiso de whatsapp")
 
 func assignRole(
 	ctx context.Context,
@@ -247,7 +251,7 @@ func Index(r *web.Request) *web.Response {
 	permissions := map[string]bool{}
 	for _, permission := range []string{
 		"configuracion.ver", "usuarios.crear", "usuarios.editar", "usuarios.eliminar",
-		"usuarios.asignar_roles", "usuarios.restablecer_password",
+		"usuarios.asignar_roles", "usuarios.restablecer_password", "usuarios.whatsapp",
 	} {
 		allowed, err := services.HasPermission(r, actor.ID, permission)
 		if err != nil {
@@ -292,6 +296,13 @@ func Index(r *web.Request) *web.Response {
 			return web.Fail(err)
 		}
 		users[i].CanManage = allowed
+		if allowed && permissions["usuarios.whatsapp"] && permissions["usuarios.editar"] {
+			phone, err := db.SelectOne[string](r, `SELECT COALESCE((SELECT phone FROM user_whatsapp_authorizations WHERE user_id=?),'')`, users[i].ID)
+			if err != nil {
+				return web.Fail(err)
+			}
+			users[i].WhatsappPhone = phone
+		}
 	}
 
 	roles, err := db.Select[RoleOption](r, `
@@ -330,7 +341,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return inertia.Render("Settings/Users/Index", inertia.Props{
+	return mobilehttp.View(r, "Settings/Users/Index", inertia.Props{
 		"canViewActivities": canViewOwnActivities || canViewAllActivities,
 		"user":              actor,
 		"users":             users,
@@ -341,7 +352,8 @@ func Index(r *web.Request) *web.Response {
 		"canDeleteUsers":    permissions["usuarios.eliminar"],
 		"canAssignRoles":    permissions["usuarios.asignar_roles"],
 		"canResetPasswords": permissions["usuarios.restablecer_password"],
-	})
+		"canManageWhatsapp": permissions["usuarios.whatsapp"] && permissions["usuarios.editar"],
+	}).WithHeader("Cache-Control", "private, no-store")
 }
 
 func Store(r *web.Request) *web.Response {
@@ -451,6 +463,9 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Usuario creado correctamente.")
+	}
 	r.Session().Flash("status", "Usuario creado correctamente.")
 
 	return web.Redirect("/settings/users")
@@ -480,6 +495,8 @@ func Update(r *web.Request) *web.Response {
 		permission = "usuarios.asignar_roles"
 	case "password":
 		permission = "usuarios.restablecer_password"
+	case "whatsapp":
+		permission = "usuarios.whatsapp"
 	default:
 		return web.Invalid("action", "Acción no válida.")
 	}
@@ -501,6 +518,17 @@ func Update(r *web.Request) *web.Response {
 		return web.Invalid("role_id", "Debes seleccionar un rol.")
 	}
 
+	if form.Action == "whatsapp" {
+		if strings.TrimSpace(form.WhatsappPhone) != "" {
+			phone, ok := services.NormalizeWhatsappPhone(form.WhatsappPhone)
+			if !ok {
+				return web.Invalid("whatsapp_phone", "Ingresa un número mexicano válido de 10 dígitos, con o sin +52.")
+			}
+			form.WhatsappPhone = phone
+		} else {
+			form.WhatsappPhone = ""
+		}
+	}
 	password := ""
 	if form.Action == "password" {
 		if len(form.Password) < 12 || len(form.Password) > 72 {
@@ -548,6 +576,46 @@ func Update(r *web.Request) *web.Response {
 
 		var description string
 		switch form.Action {
+		case "whatsapp":
+			ordinary, err := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM role_user ru JOIN roles ro ON ro.id=ru.role_id WHERE ru.user_id=? AND ro.is_active=1 AND ro.name NOT IN ('super_admin','beta_tester')`, id)
+			if err != nil {
+				return err
+			}
+			if ordinary != 1 && form.WhatsappPhone != "" {
+				return errWhatsappRole
+			}
+			ok, err := services.HasPermission(ctx, actor.ID, "usuarios.editar")
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errForbiddenAction
+			}
+			if form.WhatsappPhone == "" {
+				_, err = db.Exec(ctx, `DELETE FROM user_whatsapp_authorizations WHERE user_id=?`, id)
+				description = "Revocación de teléfono institucional"
+			} else {
+				ok, err = services.HasPermission(ctx, id, "whatsapp.consultar")
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return errWhatsappRole
+				}
+				_, err = db.Exec(ctx, `DELETE FROM user_whatsapp_authorizations WHERE user_id=?`, id)
+				if err != nil {
+					return err
+				}
+				_, err = db.Exec(ctx, `INSERT INTO user_whatsapp_authorizations(user_id,phone) VALUES (?,?)`, id, form.WhatsappPhone)
+				if err != nil {
+					return err
+				}
+				description = "Autorización de teléfono institucional"
+			}
+			if err != nil {
+				return err
+			}
+
 		case "edit":
 			oldEmail, err := db.SelectOne[string](ctx, `SELECT email FROM users WHERE id = ?`, id)
 			if err != nil {
@@ -612,6 +680,9 @@ func Update(r *web.Request) *web.Response {
 		return audit(ctx, r, actor, permission, id, description)
 	})
 
+	if errors.Is(err, errWhatsappRole) {
+		return web.Invalid("whatsapp_phone", "El rol del usuario debe tener el permiso whatsapp.consultar.")
+	}
 	if errors.Is(err, errForbiddenAction) {
 		return web.Abort(http.StatusForbidden)
 	}
@@ -625,12 +696,18 @@ func Update(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	if db.IsUniqueViolation(err) {
+		if form.Action == "whatsapp" {
+			return web.Invalid("whatsapp_phone", "El teléfono ya está autorizado para otra cuenta.")
+		}
 		return web.Invalid("email", "El correo ya está registrado.")
 	}
 	if err != nil {
 		return web.Fail(err)
 	}
 
+	if mobilehttp.Is(r) && id == actor.ID && revokeSessions {
+		return web.JSON(map[string]any{"message": "Usuario actualizado correctamente.", "reauthenticate": true}).WithHeader("Cache-Control", "private, no-store")
+	}
 	if id == actor.ID && revokeSessions {
 		if err := auth.Logout(r); err != nil {
 			return web.Fail(err)
@@ -639,6 +716,9 @@ func Update(r *web.Request) *web.Response {
 		return web.Redirect("/login")
 	}
 
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Usuario actualizado correctamente.")
+	}
 	r.Session().Flash("status", "Usuario actualizado correctamente.")
 	return web.Redirect("/settings/users")
 }
@@ -735,6 +815,9 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Usuario eliminado correctamente.")
+	}
 	r.Session().Flash("status", "Usuario eliminado correctamente.")
 
 	return web.Redirect("/settings/users")

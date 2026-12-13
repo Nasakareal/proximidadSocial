@@ -10,6 +10,9 @@ interface Props {
     canViewUsers?: boolean;
     canViewRoles?: boolean;
     canViewActivityCatalogs?: boolean;
+    canViewPersonal?: boolean;
+    canViewPatrullas?: boolean;
+    canViewArmamentos?: boolean;
     canManageBetaTesters?: boolean;
 }
 
@@ -18,7 +21,7 @@ interface SettingItem {
     description: string;
     icon: IconName;
     href: string;
-    permission: 'users' | 'roles' | 'activityCatalogs' | 'betaTesters';
+    permission: 'users' | 'roles' | 'activityCatalogs' | 'betaTesters' | 'personal' | 'patrullas' | 'armamentos';
 }
 
 interface SettingGroup {
@@ -53,6 +56,27 @@ const groups: SettingGroup[] = [
                 href: '/settings/beta-testers',
                 permission: 'betaTesters',
             },
+        ],
+    },
+    {
+        title: 'Recursos institucionales',
+        description: 'Administración y control de los recursos de la subdirección.',
+        items: [
+            {
+                title: 'Personal',
+                description: 'Directorio, expedientes, asignaciones, documentos e incidencias del personal.',
+                icon: 'users',
+                href: '/settings/personal',
+                permission: 'personal',
+            },
+            {
+                title: 'Patrullas',
+                description: 'Inventario vehicular, fotografías y resguardos de la subdirección.',
+                icon: 'catalog',
+                href: '/settings/patrullas',
+                permission: 'patrullas',
+            },
+            { title: 'Armamento', description: 'Registro administrativo y control de inventario institucional.', icon: 'shield', href: '/settings/armamentos', permission: 'armamentos' },
         ],
     },
     {
@@ -112,6 +136,9 @@ export default function Index({
     canViewUsers = false,
     canViewRoles = false,
     canViewActivityCatalogs = false,
+    canViewPersonal = false,
+    canViewPatrullas = false,
+    canViewArmamentos = false,
     canManageBetaTesters = false,
 }: Props) {
     const [search, setSearch] = useState('');
@@ -121,6 +148,9 @@ export default function Index({
         roles: canViewSettings && canViewRoles,
         activityCatalogs: canViewSettings && canViewActivityCatalogs,
         betaTesters: canManageBetaTesters,
+        personal: canViewSettings && canViewPersonal,
+        patrullas: canViewSettings && canViewPatrullas,
+        armamentos: canViewSettings && canViewArmamentos,
     };
 
     const authorizedGroups = groups

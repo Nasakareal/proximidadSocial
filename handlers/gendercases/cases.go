@@ -1,6 +1,7 @@
 package gendercases
 
 import (
+	"app/mobilehttp"
 	"app/models"
 	"app/services"
 	"context"
@@ -181,7 +182,7 @@ func Index(r *web.Request) *web.Response {
 		return failed(e)
 	}
 	_, ke := key()
-	return inertia.Render("GenderCases/Index", inertia.Props{"user": u, "grants": g, "configured": ke == nil, "canViewSettings": settings}).WithHeader("Cache-Control", "private, no-store")
+	return mobilehttp.View(r, "GenderCases/Index", inertia.Props{"user": u, "grants": g, "configured": ke == nil, "canViewSettings": settings}).WithHeader("Cache-Control", "private, no-store")
 }
 func List(r *web.Request) *web.Response {
 	u, g, d := authorize(r)

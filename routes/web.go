@@ -11,11 +11,15 @@ import (
 	"app/handlers/access"
 	"app/handlers/activities"
 	"app/handlers/activitycatalogs"
+	"app/handlers/armamentos"
 	authHandler "app/handlers/auth"
 	"app/handlers/betatesters"
 	"app/handlers/citizenattention"
 	"app/handlers/dashboard"
 	"app/handlers/gendercases"
+	"app/handlers/patrullas"
+	"app/handlers/personal"
+	"app/handlers/resguardos"
 	"app/handlers/settings"
 	"app/handlers/welcome"
 	"app/middleware"
@@ -71,6 +75,42 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/settings/activity-catalogs/types", activitycatalogs.TypesStore).Name("settings.activity_catalogs.types.store")
 		route.Put("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesUpdate).Name("settings.activity_catalogs.types.update")
 		route.Delete("/settings/activity-catalogs/types/{id}", activitycatalogs.TypesDestroy).Name("settings.activity_catalogs.types.destroy")
+
+		route.Get("/settings/personal", personal.Index).Name("settings.personal.index")
+		route.Get("/settings/personal/list", personal.List).Name("settings.personal.list")
+		route.Get("/settings/personal/accounts", personal.Accounts).Name("settings.personal.accounts")
+		route.Post("/settings/personal", personal.Store).Name("settings.personal.store")
+		route.Get("/settings/personal/{id}", personal.Detail).Name("settings.personal.detail")
+		route.Put("/settings/personal/{id}", personal.Update).Name("settings.personal.update")
+		route.Put("/settings/personal/{id}/archive", personal.Archive).Name("settings.personal.archive")
+		route.Put("/settings/personal/{id}/account", personal.Link).Name("settings.personal.account")
+		route.Get("/settings/personal/{id}/records/{section}", personal.Records).Name("settings.personal.records.index")
+		route.Post("/settings/personal/{id}/records/{section}", personal.RecordStore).Name("settings.personal.records.store")
+		route.Put("/settings/personal/{id}/records/{section}/{record}", personal.RecordUpdate).Name("settings.personal.records.update")
+		route.Put("/settings/personal/{id}/records/{section}/{record}/archive", personal.RecordArchive).Name("settings.personal.records.archive")
+		route.Get("/settings/personal/{id}/records/{section}/{record}/file", personal.File).Name("settings.personal.records.file")
+
+		route.Get("/settings/patrullas", patrullas.Index).Name("settings.patrullas.index")
+		route.Get("/settings/patrullas/list", patrullas.List).Name("settings.patrullas.list")
+		route.Post("/settings/patrullas", patrullas.Store).Name("settings.patrullas.store")
+		route.Get("/settings/patrullas/{id}", patrullas.Detail).Name("settings.patrullas.detail")
+		route.Put("/settings/patrullas/{id}", patrullas.Update).Name("settings.patrullas.update")
+		route.Put("/settings/patrullas/{id}/status", patrullas.Status).Name("settings.patrullas.status")
+		route.Post("/settings/patrullas/{id}/files", patrullas.Upload).Name("settings.patrullas.files.store")
+		route.Get("/settings/patrullas/{id}/files/{kind}/{photo}", patrullas.File).Name("settings.patrullas.files.show")
+		route.Delete("/settings/patrullas/{id}/files/{kind}/{photo}", patrullas.Remove).Name("settings.patrullas.files.destroy")
+		route.Get("/settings/armamentos", armamentos.Index).Name("settings.armamentos.index")
+		route.Get("/settings/armamentos/list", armamentos.List).Name("settings.armamentos.list")
+		route.Post("/settings/armamentos", armamentos.Store).Name("settings.armamentos.store")
+		route.Get("/settings/armamentos/{id}", armamentos.Detail).Name("settings.armamentos.detail")
+		route.Put("/settings/armamentos/{id}", armamentos.Update).Name("settings.armamentos.update")
+		route.Put("/settings/armamentos/{id}/status", armamentos.Status).Name("settings.armamentos.status")
+
+		route.Get("/settings/resguardos/{kind}/{scope}/{id}", resguardos.List).Name("settings.resguardos.list")
+		route.Get("/settings/resguardos/{kind}/{scope}/{id}/options", resguardos.Options).Name("settings.resguardos.options")
+		route.Post("/settings/resguardos/{kind}/{scope}/{id}", resguardos.Store).Name("settings.resguardos.store")
+		route.Put("/settings/resguardos/{kind}/{scope}/{id}/{record}/close", resguardos.Close).Name("settings.resguardos.close")
+		route.Get("/settings/resguardos/{kind}/{scope}/{id}/{record}/file", resguardos.File).Name("settings.resguardos.file")
 
 		route.Get("/citizen-attention", citizenattention.Index).Name("citizen_attention.index")
 		route.Get("/citizen-attention/list", citizenattention.List).Name("citizen_attention.list")

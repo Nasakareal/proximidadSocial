@@ -509,7 +509,8 @@ func Update(r *web.Request) *web.Response    { return save(r, false, false, fals
 func APIStore(r *web.Request) *web.Response  { return save(r, true, true, false) }
 func APIUpdate(r *web.Request) *web.Response { return save(r, false, true, false) }
 
-func AgendaComplete(r *web.Request) *web.Response { return save(r, false, false, true) }
+func AgendaComplete(r *web.Request) *web.Response    { return save(r, false, false, true) }
+func APIAgendaComplete(r *web.Request) *web.Response { return save(r, false, true, true) }
 
 func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 	actor, a, denied := authorize(r)

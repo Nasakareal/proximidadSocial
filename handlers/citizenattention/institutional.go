@@ -1,0 +1,173 @@
+package citizenattention
+
+import (
+	"app/services"
+	"context"
+	"fmt"
+	"go.laravel.com/db"
+)
+
+type institutionalUser struct {
+	ID   int64
+	Name string
+}
+type institutionalOption struct {
+	Command, Label, Path string
+	Permissions          []string
+}
+
+var institutionalOptions = []institutionalOption{
+	{"estadisticas", "Estadísticas de proximidad social", "/activities/statistics", []string{"actividades.estadisticas_ver"}},
+	{"expediente", "Expedientes de personal", "/settings/personal", []string{"configuracion.ver", "personal.ver"}},
+	{"patrulla", "Inventario vehicular", "/settings/patrullas", []string{"configuracion.ver", "patrullas.ver"}},
+	{"armamento", "Inventario de armamento", "/settings/armamentos", []string{"configuracion.ver", "armamentos.ver"}},
+	{"agenda", "Agenda de actividades", "/activities/agenda", []string{"agenda.ver"}},
+	{"metas", "Metas POA", "/activities/goals", []string{"metas_poa.ver"}},
+}
+
+func institutionalAllowed(ctx context.Context, id int64, o institutionalOption) (bool, error) {
+	ok, e := services.HasAllPermissions(ctx, id, o.Permissions...)
+	if e != nil || !ok {
+		return ok, e
+	}
+	if o.Command == "estadisticas" || o.Command == "agenda" {
+		return services.HasAnyPermission(ctx, id, "actividades.ver", "actividades.ver_todas")
+	}
+	return true, nil
+}
+func institutionalReply(ctx context.Context, id int64, command, term string) (string, error) {
+	if command == "menu" {
+		text := "Proximidad Social | Menú institucional\nConsultas de solo lectura. El sistema solicita inicio de sesión para información privada.\n"
+		for i, o := range institutionalOptions {
+			ok, e := institutionalAllowed(ctx, id, o)
+			if e != nil {
+				return "", e
+			}
+			if ok {
+				text += fmt.Sprintf("\n%d. %s", i+1, o.Label)
+			}
+		}
+		return text + "\n\nEscribe el número o el nombre de la opción. Para volver escribe MENU.", nil
+	}
+	for _, o := range institutionalOptions {
+		if o.Command != command {
+			continue
+		}
+		ok, e := institutionalAllowed(ctx, id, o)
+		if e != nil {
+			return "", e
+		}
+		if !ok {
+			return "Tu cuenta no tiene permiso para esta consulta. Escribe MENU.", nil
+		}
+		if command != "expediente" && command != "patrulla" && command != "armamento" {
+			term = ""
+		}
+		link := institutionalURL(o.Path, term)
+		if link == "" {
+			return "El acceso web institucional no está configurado. Contacta al administrador.", nil
+		}
+		if command == "estadisticas" {
+			all, e := services.HasPermission(ctx, id, "actividades.ver_todas")
+			if e != nil {
+				return "", e
+			}
+			n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM activities WHERE deleted_at IS NULL AND status='realizada' AND is_test=0 AND (? OR user_id=?)`, all, id)
+			if e != nil {
+				return "", e
+			}
+			scope := "tus actividades"
+			if all {
+				scope = "actividades institucionales"
+			}
+			return fmt.Sprintf("Estadísticas de proximidad social\nTotal histórico de %s realizadas: %d\nConsulta gráficas y filtros por periodo en el sistema:\n%s", scope, n, link), nil
+		}
+		return o.Label + "\nAbre el enlace e inicia sesión con tu cuenta institucional. Si hay varias coincidencias, selecciona el registro correcto. Si se solicita iniciar sesión, vuelve a abrir el enlace después.\n" + link, nil
+	}
+	return "Escribe MENU para consultar las opciones disponibles.", nil
+}
+func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool, error) {
+	exists, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM whatsapp_institutional_events WHERE message_id=?`, m.ID)
+	if e != nil || exists > 0 {
+		return exists > 0, e
+	}
+	phone, ok := services.NormalizeWhatsappPhone(m.From)
+	if !ok {
+		return false, nil
+	}
+	rows, e := db.Select[institutionalUser](ctx, `SELECT u.id,u.name FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.phone=? AND EXISTS (SELECT 1 FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=u.id AND r.is_active=1 AND r.name NOT IN ('super_admin','beta_tester')) AND NOT EXISTS (SELECT 1 FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=u.id AND r.name IN ('super_admin','beta_tester'))`, phone)
+	if e != nil || len(rows) == 0 {
+		return false, e
+	}
+	u := rows[0]
+	ok, e = services.HasPermission(ctx, u.ID, "whatsapp.consultar")
+	if e != nil || !ok {
+		return false, e
+	}
+	if !canSend(ts, now) || !autoMenu() {
+		return true, nil
+	}
+	text, kind, _ := incomingContent(m)
+	if kind == "text" {
+		opt, _ := contactPreference(false, text, kind)
+		if opt {
+			return true, nil
+		}
+	}
+	command, term := institutionalCommand(text)
+	if kind != "text" {
+		command = "menu"
+		term = ""
+	}
+	var claimed bool
+	var reply string
+	e = db.Transaction(ctx, func(ctx context.Context) error {
+		count, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM citizen_messages WHERE external_id=?`, m.ID)
+		if e != nil || count > 0 {
+			return e
+		}
+		n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations WHERE user_id=? AND phone=?`, u.ID, phone)
+		if e != nil || n != 1 {
+			return e
+		}
+		ok, e := services.HasPermission(ctx, u.ID, "whatsapp.consultar")
+		if e != nil || !ok {
+			return e
+		}
+		result, e := db.Exec(ctx, `INSERT IGNORE INTO whatsapp_institutional_events(message_id,user_id,command) VALUES (?,?,?)`, m.ID, u.ID, command)
+		if e != nil {
+			return e
+		}
+		affected, e := result.RowsAffected()
+		if e != nil || affected != 1 {
+			return e
+		}
+		claimed = true
+		reply, e = institutionalReply(ctx, u.ID, command, term)
+		if e != nil {
+			return e
+		}
+		_, e = db.Exec(ctx, `INSERT INTO audit_logs(user_id,actor_name,event,module,entity_type,description,created_at) VALUES (?,?,'whatsapp.consulta','whatsapp','User',?,NOW())`, u.ID, u.Name, "Solicitud institucional: "+command)
+		return e
+	})
+	if e != nil {
+		return true, e
+	}
+	if !claimed {
+		return true, nil
+	}
+	n, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations WHERE user_id=? AND phone=?`, u.ID, phone)
+	if e != nil {
+		return true, e
+	}
+	ok, e = services.HasPermission(ctx, u.ID, "whatsapp.consultar")
+	if e != nil {
+		return true, e
+	}
+	if n != 1 || !ok {
+		return true, nil
+	}
+	res := sendText(ctx, m.From, reply)
+	_, e = db.Exec(ctx, `UPDATE whatsapp_institutional_events SET state=? WHERE message_id=?`, res.State, m.ID)
+	return true, e
+}

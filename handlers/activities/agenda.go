@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"app/mobilehttp"
 	"context"
 	"fmt"
 	"net/http"
@@ -112,7 +113,7 @@ func AgendaIndex(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return inertia.Render("Activities/Agenda", inertia.Props{"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "today": time.Now().In(zone).Format("2006-01-02"), "nowLocal": time.Now().In(zone).Format("2006-01-02T15:04"), "canViewActivities": true, "canViewAllActivities": a.ViewAll, "canCreateActivities": a.AgendaCreate && a.Create && a.canView(true), "canCancelAgenda": a.AgendaCancel, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings}).WithHeader("Cache-Control", "private, no-store")
+	return mobilehttp.View(r, "Activities/Agenda", inertia.Props{"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "today": time.Now().In(zone).Format("2006-01-02"), "nowLocal": time.Now().In(zone).Format("2006-01-02T15:04"), "canViewActivities": true, "canViewAllActivities": a.ViewAll, "canCreateActivities": a.AgendaCreate && a.Create && a.canView(true), "canCancelAgenda": a.AgendaCancel, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings}).WithHeader("Cache-Control", "private, no-store")
 }
 
 func AgendaStore(r *web.Request) *web.Response  { return saveAgenda(r, true) }
@@ -214,6 +215,9 @@ func saveAgenda(r *web.Request, creating bool) *web.Response {
 	})
 	if err != nil {
 		return failure(err)
+	}
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Agenda actualizada correctamente.")
 	}
 	r.Session().Flash("status", "Agenda actualizada correctamente.")
 	return web.Redirect(agendaURL)

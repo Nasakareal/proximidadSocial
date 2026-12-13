@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"app/mobilehttp"
 	"app/models"
 	"app/services"
 	"context"
@@ -153,7 +154,7 @@ func GoalsIndex(r *web.Request) *web.Response {
 		}
 		props[p.key] = allowed
 	}
-	return inertia.Render("Activities/Goals", props).WithHeader("Cache-Control", "private, no-store")
+	return mobilehttp.View(r, "Activities/Goals", props).WithHeader("Cache-Control", "private, no-store")
 }
 
 func GoalsStore(r *web.Request) *web.Response  { return saveGoal(r, true) }
@@ -252,6 +253,9 @@ func saveGoal(r *web.Request, creating bool) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Meta guardada correctamente.")
+	}
 	r.Session().Flash("status", "Meta guardada correctamente.")
 	return web.Redirect(goalsURL + "?year=" + f.StartDate[:4])
 }
@@ -288,6 +292,9 @@ func GoalsArchive(r *web.Request) *web.Response {
 	})
 	if err != nil {
 		return failure(err)
+	}
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Meta archivada correctamente.")
 	}
 	r.Session().Flash("status", "Meta archivada correctamente.")
 	return web.Redirect(goalsURL)

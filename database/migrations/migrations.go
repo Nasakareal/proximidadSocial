@@ -33,4 +33,13 @@ var All = []db.Migration{
 	{Name: "2026_12_11_210000_create_citizen_attention", Run: createCitizenAttention},
 	{Name: "2026_12_11_220000_separate_citizen_requests", Run: separateCitizenRequests},
 	{Name: "2026_12_11_230000_citizen_intake", Run: citizenIntake},
+	{Name: "2026_12_12_010000_create_personal", Run: createPersonal},
+	{Name: "2026_12_12_010100_seed_personal_permissions", Run: seedPersonalPermissions},
+	{Name: "2026_12_12_020000_create_patrullas", Run: createPatrullas},
+	{Name: "2026_12_12_020100_seed_patrullas_permissions", Run: seedPatrullasPermissions},
+	{Name: "2026_12_12_030000_create_armamentos", Run: createArmamentos},
+	{Name: "2026_12_12_030100_seed_armamentos_permissions", Run: seedArmamentosPermissions},
+	{Name: "2026_12_12_040000_create_resguardos", Run: createResguardos},
+	{Name: "2026_12_12_040100_seed_resguardos_permissions", Run: seedResguardosPermissions},
+	{Name: "2026_12_12_050000_create_whatsapp_authorizations", Run: createWhatsappAuthorizations},
 }

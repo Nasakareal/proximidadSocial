@@ -6,6 +6,7 @@ import type { User, IconName } from '../../../layouts/AppLayout';
 
 interface UserRow extends User {
     role_names: string;
+    whatsapp_phone: string;
     role_count: number;
     super_admin: boolean;
     can_manage: boolean;
@@ -31,10 +32,11 @@ interface Props {
     canDeleteUsers?: boolean;
     canAssignRoles?: boolean;
     canResetPasswords?: boolean;
+    canManageWhatsapp?: boolean;
     status?: string;
 }
 
-type ModalMode = 'create' | 'view' | 'edit' | 'role' | 'password' | 'delete';
+type ModalMode = 'create' | 'view' | 'edit' | 'role' | 'password' | 'whatsapp' | 'delete';
 
 interface ModalState {
     mode: ModalMode;
@@ -112,6 +114,7 @@ export default function Index({
     canDeleteUsers = false,
     canAssignRoles = false,
     canResetPasswords = false,
+    canManageWhatsapp = false,
     status,
 }: Props) {
     const [search, setSearch] = useState('');
@@ -128,6 +131,7 @@ export default function Index({
         password: '',
         role_id: 0,
         action: '',
+        whatsapp_phone: '',
     });
 
     const withRoles = users.filter(
@@ -181,6 +185,7 @@ export default function Index({
         if (mode === 'create') return canCreateUsers;
         if (!target) return false;
         if (mode === 'edit') return canEditUser(target);
+        if (mode === 'whatsapp') return canManageWhatsapp && canEditUser(target);
         if (mode === 'delete') return canDeleteUser(target);
         if (mode === 'role') return canAssignRole(target);
         if (mode === 'password') return canResetPassword(target);
@@ -231,6 +236,7 @@ export default function Index({
             password: '',
             role_id: mode === 'role' ? 0 : (target?.role_id ?? 0),
             action: mode,
+            whatsapp_phone: target?.whatsapp_phone ?? '',
         });
 
         setShowPassword(false);
@@ -284,7 +290,7 @@ export default function Index({
             form.post('/settings/users', options);
         }
 
-        if (['edit', 'role', 'password'].includes(modal.mode) && modal.target) {
+        if (['edit', 'role', 'password', 'whatsapp'].includes(modal.mode) && modal.target) {
             form.put(
                 `/settings/users/${modal.target.id}`,
                 options
@@ -305,6 +311,7 @@ export default function Index({
         edit: 'Editar usuario',
         role: 'Asignar rol',
         password: 'Restablecer contraseña',
+        whatsapp: 'Teléfono autorizado de WhatsApp',
         delete: 'Eliminar usuario',
     };
 
@@ -487,7 +494,8 @@ export default function Index({
                                 const canDelete = canDeleteUser(item);
                                 const canRole = canAssignRole(item);
                                 const canPassword = canResetPassword(item);
-                                const hasActions = canEdit || canDelete || canRole || canPassword;
+                                const canWhatsapp = canManageWhatsapp && canEdit;
+                                const hasActions = canEdit || canDelete || canRole || canPassword || canWhatsapp;
                                 const menuOpen = hasActions && openMenuId === item.id;
 
                                 return (
@@ -522,6 +530,7 @@ export default function Index({
                                                     {item.role_names || 'Sin rol asignado'}
                                                 </span>
                                                 <span className="text-[10px] font-medium text-slate-400">#{item.id}</span>
+                                                {canWhatsapp && <span className="text-[10px] font-medium text-slate-600">{item.whatsapp_phone ? 'WhatsApp configurado' : 'Sin teléfono autorizado'}</span>}
                                             </span>
 
                                             <span className="block mt-5 border-t border-slate-100 pt-4">
@@ -560,6 +569,11 @@ export default function Index({
                                                                     <path d="M4 16l-1 5 5-1L21 7l-4-4L4 16zM14 6l4 4" />
                                                                 </svg>
                                                                 Editar
+                                                            </button>
+                                                        )}
+                                                        {canWhatsapp && (
+                                                            <button type="button" onClick={() => openModal('whatsapp', item)} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-[#79529b]/10 hover:text-[#79529b]">
+                                                                WhatsApp institucional
                                                             </button>
                                                         )}
                                                         {canRole && (
@@ -782,9 +796,16 @@ export default function Index({
                                     </div>
                                 )}
 
-                                {(['create', 'edit', 'role', 'password'].includes(modal.mode)) && (
+                                {(['create', 'edit', 'role', 'password', 'whatsapp'].includes(modal.mode)) && (
                                     <div className="space-y-5">
 
+                                        {modal.mode === 'whatsapp' && (
+                                            <div className="space-y-3">
+                                                <p className="text-sm text-slate-600">Autoriza un número para abrir el menú institucional de {modal.target?.name}. El rol debe incluir whatsapp.consultar. Las consultas privadas requieren iniciar sesión.</p>
+                                                <label className="block text-xs font-semibold">Número autorizado<input autoFocus type="tel" maxLength={32} className={inputClass} placeholder="+52 443 000 0000" value={form.data.whatsapp_phone} onChange={e => form.setData('whatsapp_phone', e.target.value)} /></label>
+                                                <p className="text-xs text-slate-500">Deja el campo vacío y guarda para revocar el acceso.</p>
+                                            </div>
+                                        )}
                                         {(modal.mode === 'create' || modal.mode === 'edit') && (
                                             <>
                                                 <div>

@@ -171,6 +171,7 @@ export default function AppLayout({
     }, []);
 
     function isActive(href: string) {
+
         if (href === '/activities') {
             return activitiesActive && !['/activities/map', '/activities/statistics', '/activities/agenda', '/activities/goals'].some(path =>
                 currentPath === path || currentPath.startsWith(`${path}/`)

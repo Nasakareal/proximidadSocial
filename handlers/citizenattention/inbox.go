@@ -1,6 +1,7 @@
 package citizenattention
 
 import (
+	"app/mobilehttp"
 	"app/models"
 	"app/services"
 	"context"
@@ -89,7 +90,7 @@ func Index(r *web.Request) *web.Response {
 	if e != nil {
 		return fail(e)
 	}
-	return inertia.Render("CitizenAttention/Index", inertia.Props{"user": u, "grants": g, "configured": configured(), "enabled": enabled(), "autoMenu": autoMenu(), "canViewSettings": settings}).WithHeader("Cache-Control", "private, no-store")
+	return mobilehttp.View(r, "CitizenAttention/Index", inertia.Props{"user": u, "grants": g, "configured": configured(), "enabled": enabled(), "autoMenu": autoMenu(), "canViewSettings": settings}).WithHeader("Cache-Control", "private, no-store")
 }
 
 type row struct {

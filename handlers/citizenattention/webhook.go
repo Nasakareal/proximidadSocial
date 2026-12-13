@@ -80,8 +80,11 @@ type contact struct {
 func receiveOne(ctx context.Context, k []byte, m incoming) error {
 	now := time.Now().Unix()
 	ts, valid := m.valid(now)
-	if !valid || staffNumber(m.From) {
+	if !valid {
 		return nil
+	}
+	if handled, err := receiveInstitutional(ctx, m, ts, now); handled || err != nil {
+		return err
 	}
 	h := contactHash(k, m.From)
 	phone, e := seal(k, h+":phone", m.From)

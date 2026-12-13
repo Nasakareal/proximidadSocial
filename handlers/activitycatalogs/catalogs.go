@@ -1,6 +1,7 @@
 package activitycatalogs
 
 import (
+	"app/mobilehttp"
 	"context"
 	"errors"
 	"net/http"
@@ -112,7 +113,7 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return inertia.Render("Settings/ActivityCatalogs/Index", inertia.Props{
+	return mobilehttp.View(r, "Settings/ActivityCatalogs/Index", inertia.Props{
 		"canViewActivities": canViewOwnActivities || canViewAllActivities,
 		"user":              actor,
 		"sectors":           sectorRows,
@@ -198,6 +199,9 @@ func save(r *web.Request, c catalog, updating bool) *web.Response {
 		}
 		return web.Fail(err)
 	}
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Opción guardada correctamente.")
+	}
 	r.Session().Flash("status", "Opción guardada correctamente.")
 	return web.Redirect(baseURL)
 }
@@ -243,6 +247,9 @@ func destroy(r *web.Request, c catalog) *web.Response {
 			return web.Abort(http.StatusNotFound)
 		}
 		return web.Fail(err)
+	}
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Opción eliminada correctamente.")
 	}
 	r.Session().Flash("status", "Opción eliminada correctamente.")
 	return web.Redirect(baseURL)

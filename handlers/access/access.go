@@ -1,6 +1,7 @@
 package access
 
 import (
+	"app/mobilehttp"
 	"context"
 	"errors"
 	"net/http"
@@ -389,7 +390,7 @@ func index(r *web.Request, roles bool) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return inertia.Render("Settings/Access/Index", inertia.Props{
+	return mobilehttp.View(r, "Settings/Access/Index", inertia.Props{
 		"canViewActivities":    canViewOwnActivities || canViewAllActivities,
 		"user":                 actor,
 		"kind":                 entity(roles),
@@ -795,6 +796,9 @@ func save(
 		return web.Fail(err)
 	}
 
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Registro guardado correctamente.")
+	}
 	r.Session().Flash(
 		"status",
 		"Registro guardado correctamente.",
@@ -936,6 +940,9 @@ func destroy(r *web.Request, roles bool) *web.Response {
 		return web.Fail(err)
 	}
 
+	if mobilehttp.Is(r) {
+		return mobilehttp.Success("Registro eliminado correctamente.")
+	}
 	r.Session().Flash(
 		"status",
 		"Registro eliminado correctamente.",

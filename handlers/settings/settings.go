@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"app/mobilehttp"
 	"net/http"
 
 	"app/models"
@@ -63,7 +64,26 @@ func Index(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return inertia.Render("Settings/Index", inertia.Props{
+	canViewPersonal, err := services.HasPermission(r, user.ID, "personal.ver")
+	if err != nil {
+		return web.Fail(err)
+	}
+	canViewPatrullas, err := services.HasPermission(r, user.ID, "patrullas.ver")
+	if err != nil {
+		return web.Fail(err)
+	}
+	canViewArmamentos, err := services.HasPermission(r, user.ID, "armamentos.ver")
+	if err != nil {
+		return web.Fail(err)
+	}
+	isBetaTester, err := services.IsBetaTester(r, user.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	return mobilehttp.View(r, "Settings/Index", inertia.Props{
+		"canViewArmamentos":       canViewArmamentos && !isBetaTester,
+		"canViewPatrullas":        canViewPatrullas && !isBetaTester,
+		"canViewPersonal":         canViewPersonal && !isBetaTester,
 		"canViewActivities":       canViewOwnActivities || canViewAllActivities,
 		"user":                    user,
 		"canViewSettings":         canViewSettings,
