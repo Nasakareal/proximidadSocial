@@ -4,25 +4,14 @@ import (
 	"app/services"
 	"context"
 	"fmt"
+	"log"
+
 	"go.laravel.com/db"
 )
 
 type institutionalUser struct {
 	ID   int64
 	Name string
-}
-type institutionalOption struct {
-	Command, Label, Path string
-	Permissions          []string
-}
-
-var institutionalOptions = []institutionalOption{
-	{"estadisticas", "Estadísticas de proximidad social", "/activities/statistics", []string{"actividades.estadisticas_ver"}},
-	{"expediente", "Expedientes de personal", "/settings/personal", []string{"configuracion.ver", "personal.ver"}},
-	{"patrulla", "Inventario vehicular", "/settings/patrullas", []string{"configuracion.ver", "patrullas.ver"}},
-	{"armamento", "Inventario de armamento", "/settings/armamentos", []string{"configuracion.ver", "armamentos.ver"}},
-	{"agenda", "Agenda de actividades", "/activities/agenda", []string{"agenda.ver"}},
-	{"metas", "Metas POA", "/activities/goals", []string{"metas_poa.ver"}},
 }
 
 func institutionalAllowed(ctx context.Context, id int64, o institutionalOption) (bool, error) {
@@ -36,19 +25,6 @@ func institutionalAllowed(ctx context.Context, id int64, o institutionalOption) 
 	return true, nil
 }
 func institutionalReply(ctx context.Context, id int64, command, term string) (string, error) {
-	if command == "menu" {
-		text := "Proximidad Social | Menú institucional\nConsultas de solo lectura. El sistema solicita inicio de sesión para información privada.\n"
-		for i, o := range institutionalOptions {
-			ok, e := institutionalAllowed(ctx, id, o)
-			if e != nil {
-				return "", e
-			}
-			if ok {
-				text += fmt.Sprintf("\n%d. %s", i+1, o.Label)
-			}
-		}
-		return text + "\n\nEscribe el número o el nombre de la opción. Para volver escribe MENU.", nil
-	}
 	for _, o := range institutionalOptions {
 		if o.Command != command {
 			continue
@@ -80,9 +56,18 @@ func institutionalReply(ctx context.Context, id int64, command, term string) (st
 			if all {
 				scope = "actividades institucionales"
 			}
-			return fmt.Sprintf("Estadísticas de proximidad social\nTotal histórico de %s realizadas: %d\nConsulta gráficas y filtros por periodo en el sistema:\n%s", scope, n, link), nil
+			return fmt.Sprintf("Estadísticas de proximidad social\nTotal histórico de %s realizadas: %d\nConsulta gráficas y filtros por periodo en el sistema:\n%s\n\nEscribe MENU para volver.", scope, n, link), nil
 		}
-		return o.Label + "\nAbre el enlace e inicia sesión con tu cuenta institucional. Si hay varias coincidencias, selecciona el registro correcto. Si se solicita iniciar sesión, vuelve a abrir el enlace después.\n" + link, nil
+		prompt := ""
+		if term == "" {
+			switch command {
+			case "expediente":
+				prompt = "\nPara buscar por nombre, escribe EXPEDIENTE seguido del nombre."
+			case "patrulla":
+				prompt = "\nPara buscar por número económico, escribe PATRULLA seguido del número."
+			}
+		}
+		return "*" + o.Label + "*" + prompt + "\n\nAbre el enlace e inicia sesión con tu cuenta institucional. Si hay varias coincidencias, selecciona el registro correcto. Si se solicita iniciar sesión, vuelve a abrir el enlace después.\n" + link + "\n\nEscribe MENU para volver a las opciones.", nil
 	}
 	return "Escribe MENU para consultar las opciones disponibles.", nil
 }
@@ -117,13 +102,10 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 			return true, nil
 		}
 	}
-	command, term := institutionalCommand(text)
-	if kind != "text" {
-		command = "menu"
-		term = ""
-	}
+	command, term := institutionalIncomingCommand(m)
 	var claimed bool
 	var reply string
+	var allowed []institutionalOption
 	e = db.Transaction(ctx, func(ctx context.Context) error {
 		count, e := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM citizen_messages WHERE external_id=?`, m.ID)
 		if e != nil || count > 0 {
@@ -146,9 +128,23 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 			return e
 		}
 		claimed = true
-		reply, e = institutionalReply(ctx, u.ID, command, term)
-		if e != nil {
-			return e
+		if command == "menu" {
+			allowed = make([]institutionalOption, 0, len(institutionalOptions))
+			for _, o := range institutionalOptions {
+				allowedOption, err := institutionalAllowed(ctx, u.ID, o)
+				if err != nil {
+					return err
+				}
+				if allowedOption {
+					allowed = append(allowed, o)
+				}
+			}
+
+		} else {
+			reply, e = institutionalReply(ctx, u.ID, command, term)
+			if e != nil {
+				return e
+			}
 		}
 		_, e = db.Exec(ctx, `INSERT INTO audit_logs(user_id,actor_name,event,module,entity_type,description,created_at) VALUES (?,?,'whatsapp.consulta','whatsapp','User',?,NOW())`, u.ID, u.Name, "Solicitud institucional: "+command)
 		return e
@@ -170,7 +166,20 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 	if n != 1 || !ok {
 		return true, nil
 	}
-	res := sendText(ctx, m.From, reply)
+	var res result
+	if command == "menu" {
+		if len(allowed) == 0 {
+			res = sendText(ctx, m.From, "Tu cuenta no tiene módulos de consulta habilitados. Contacta al administrador.")
+		} else {
+			res = sendMessage(ctx, m.From, institutionalMenuPayload(allowed))
+			if res.State == "failed" && res.HTTPStatus == 400 && (res.ErrorCode == 100 || res.ErrorCode == 131009) {
+				log.Print("whatsapp: institutional interactive menu rejected; using text menu")
+				res = sendText(ctx, m.From, institutionalMenuText(allowed))
+			}
+		}
+	} else {
+		res = sendText(ctx, m.From, reply)
+	}
 	_, e = db.Exec(ctx, `UPDATE whatsapp_institutional_events SET state=? WHERE message_id=?`, res.State, m.ID)
 	return true, e
 }
