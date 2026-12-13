@@ -1,9 +1,11 @@
 package citizenattention
 
 import (
+	"app/handlers/personal"
 	"app/services"
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -37,7 +39,7 @@ func institutionalReply(ctx context.Context, id int64, command, term string) (st
 			return "Tu cuenta no tiene permiso para esta consulta. Escribe MENU.", nil
 		}
 		if command == "ayuda" {
-			return "*Cómo consultar*\n\nESTADISTICAS HOY\nESTADISTICAS NOVIEMBRE 2026\nESTADISTICAS TRIMESTRE 3 2026\nRANGO 01/11/2026 al 30/11/2026\nDel 1 al 15 de noviembre 2026\n\nEXPEDIENTE Mario\nPATRULLA seguido del número económico\nAGENDA o METAS\n\nPuedes escribir con o sin acentos. Se admiten algunos errores de escritura. Los expedientes se abren en el sistema autenticado. Escribe MENU para volver.", nil
+			return "*Cómo consultar*\n\nESTADISTICAS HOY\nESTADISTICAS NOVIEMBRE 2026\nESTADISTICAS TRIMESTRE 3 2026\nRANGO 01/11/2026 al 30/11/2026\nDel 1 al 15 de noviembre 2026\n\nEXPEDIENTE Mario\nPATRULLA seguido del número económico\nARMAMENTO seguido de la matrícula\nAGENDA SEMANA, AGENDA MAÑANA o METAS 2026\n\nPuedes escribir con o sin acentos. Se admiten algunos errores de escritura. Las consultas muestran los datos directamente en WhatsApp. Para documentos, usa el comando que aparece en el expediente. Escribe MENU para volver.", nil
 		}
 		if command == "estadisticas" {
 			switch institutionalNormalize(term) {
@@ -57,24 +59,17 @@ func institutionalReply(ctx context.Context, id int64, command, term string) (st
 				return institutionalStatsReply(ctx, id, term)
 			}
 		}
-		if command != "expediente" && command != "patrulla" && command != "armamento" {
-			term = ""
+		switch command {
+		case "patrulla", "armamento":
+			return institutionalInventory(ctx, id, command, term)
+		case "agenda":
+			return institutionalAgenda(ctx, id, term)
+		case "metas":
+			return institutionalGoals(ctx, term)
+		case "expediente":
+			report, e := personal.WhatsAppExpediente(ctx, id, term)
+			return report.Text, e
 		}
-		link := institutionalURL(o.Path, term)
-		if link == "" {
-			return "El acceso web institucional no está configurado. Contacta al administrador.", nil
-		}
-
-		prompt := ""
-		if term == "" {
-			switch command {
-			case "expediente":
-				prompt = "\nPara buscar por nombre, escribe EXPEDIENTE seguido del nombre."
-			case "patrulla":
-				prompt = "\nPara buscar por número económico, escribe PATRULLA seguido del número."
-			}
-		}
-		return "*" + o.Label + "*" + prompt + "\n\nAbre el enlace e inicia sesión con tu cuenta institucional. Si hay varias coincidencias, selecciona el registro correcto. Si se solicita iniciar sesión, vuelve a abrir el enlace después.\n" + link + "\n\nEscribe MENU para volver a las opciones.", nil
 	}
 	return "Escribe MENU para consultar las opciones disponibles.", nil
 }
@@ -159,7 +154,9 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 					return e
 				}
 			}
-			reply, e = institutionalReply(ctx, u.ID, command, term)
+			if command == "estadisticas" || command == "ayuda" {
+				reply, e = institutionalReply(ctx, u.ID, command, term)
+			}
 			if command == "estadisticas" && e == nil {
 				statsMenu, e = institutionalAllowed(ctx, u.ID, institutionalOptions[0])
 			}
@@ -215,6 +212,57 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 			reply = "Tus permisos cambiaron durante la consulta. Selecciona de nuevo el periodo."
 		}
 	}
+	var report personal.WhatsAppReport
+	var before string
+	direct := command != "menu" && command != "estadisticas" && command != "ayuda" && reply == ""
+	if direct {
+		before, e = institutionalPermissionState(ctx, u.ID, command)
+		if e != nil {
+			return true, e
+		}
+	}
+	if direct {
+		if command == "expediente" {
+			report, e = personal.WhatsAppExpediente(ctx, u.ID, term)
+			reply = report.Text
+		} else {
+			reply, e = institutionalReply(ctx, u.ID, command, term)
+		}
+		if e != nil {
+			log.Print("whatsapp: institutional query failed")
+			reply = "No se pudo consultar el registro. Intenta nuevamente o contacta al administrador."
+			report = personal.WhatsAppReport{}
+		}
+	}
+	if command != "menu" {
+		n, err := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.phone=? AND `+institutionalRoleEligibility, u.ID, phone)
+		if err != nil {
+			return true, err
+		}
+		permitted, err := services.HasPermission(ctx, u.ID, "whatsapp.consultar")
+		if err != nil {
+			return true, err
+		}
+		if n != 1 || !permitted {
+			return true, nil
+		}
+		if direct {
+			after, err := institutionalPermissionState(ctx, u.ID, command)
+			if err != nil {
+				return true, err
+			}
+			if before != after {
+				reply = "Tus permisos cambiaron durante la consulta. Vuelve a solicitarla."
+				report = personal.WhatsAppReport{}
+			}
+		}
+		if report.PersonID > 0 {
+			_, err = db.Exec(ctx, `INSERT INTO audit_logs(user_id,actor_name,event,module,entity_type,entity_id,description,created_at) VALUES (?,?,'whatsapp.expediente','personal','Personal',?,'Consulta de expediente por WhatsApp',NOW())`, u.ID, u.Name, report.PersonID)
+			if err != nil {
+				return true, err
+			}
+		}
+	}
 	var res result
 	if command == "menu" {
 		current := allowed[:0]
@@ -264,8 +312,85 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 			res = sendText(ctx, m.From, "No se pudo mostrar la lista de periodos. Escribe ESTADISTICAS seguido del periodo o MENU para reintentar.")
 		}
 	} else {
-		res = sendText(ctx, m.From, reply)
+		res = sendInstitutionalText(ctx, m.From, reply)
+		if res.State == "accepted" && command == "patrulla" && (strings.HasPrefix(reply, "*FICHA DE PATRULLA*") || strings.HasPrefix(reply, "*DOCUMENTO DE RESGUARDO VEHICULAR*")) {
+			n, err := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.phone=? AND `+institutionalRoleEligibility, u.ID, phone)
+			if err != nil {
+				return true, err
+			}
+			permitted, err := services.HasPermission(ctx, u.ID, "whatsapp.consultar")
+			if err != nil {
+				return true, err
+			}
+			if n == 1 && permitted {
+				f, exists, err := institutionalVehicleAttachment(ctx, u.ID, term)
+				if err != nil {
+					res = result{State: "failed"}
+					sendText(ctx, m.From, "No se pudo consultar el archivo de la patrulla.")
+				} else if exists {
+					res = sendInstitutionalAttachment(ctx, m.From, f)
+					if res.State == "failed" {
+						sendText(ctx, m.From, "No se pudo enviar el archivo de la patrulla.")
+					}
+				}
+			}
+		}
+		if res.State == "accepted" && report.RecordID > 0 {
+			n, err := db.SelectOne[int](ctx, `SELECT COUNT(*) FROM user_whatsapp_authorizations a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.phone=? AND `+institutionalRoleEligibility, u.ID, phone)
+			if err != nil {
+				return true, err
+			}
+			permitted, err := services.HasPermission(ctx, u.ID, "whatsapp.consultar")
+			if err != nil {
+				return true, err
+			}
+			if n == 1 && permitted {
+				f, err := personal.WhatsAppAttachment(ctx, u.ID, report.PersonID, report.SectionID, report.RecordID)
+				if err != nil {
+					sendText(ctx, m.From, "No se pudo enviar el archivo o ya no tienes permiso para consultarlo.")
+					res = result{State: "failed"}
+				} else {
+					res = sendInstitutionalAttachment(ctx, m.From, f)
+					if res.State == "failed" {
+						sendText(ctx, m.From, "No se pudo enviar el archivo. Intenta nuevamente.")
+					}
+				}
+			}
+		}
 	}
 	_, e = db.Exec(ctx, `UPDATE whatsapp_institutional_events SET state=? WHERE message_id=?`, res.State, m.ID)
 	return true, e
+}
+
+func institutionalPermissionState(ctx context.Context, id int64, command string) (string, error) {
+	var names []string
+	for _, o := range institutionalOptions {
+		if o.Command == command {
+			names = append(names, o.Permissions...)
+			break
+		}
+	}
+	switch command {
+	case "expediente":
+		names = append(names, "personal.asignaciones", "personal.incidencias", "personal.documentos", "personal.fotos", "personal.archivos", "patrullas.ver", "armamentos.ver", "resguardos.ver")
+	case "patrulla":
+		names = append(names, "personal.ver", "resguardos.ver", "patrullas.archivos")
+	case "armamento":
+		names = append(names, "personal.ver", "resguardos.ver")
+	case "agenda":
+		names = append(names, "actividades.ver", "actividades.ver_todas")
+	}
+	var b strings.Builder
+	for _, name := range names {
+		ok, e := services.HasPermission(ctx, id, name)
+		if e != nil {
+			return "", e
+		}
+		if ok {
+			b.WriteByte('1')
+		} else {
+			b.WriteByte('0')
+		}
+	}
+	return b.String(), nil
 }

@@ -58,7 +58,7 @@ func institutionalNormalize(s string) string {
 
 var institutionalAliases = map[string][]string{
 	"estadisticas": {"1", "estadisticas", "estadistica", "stats", "indicadores", "reporte", "reportes", "actividades"},
-	"expediente":   {"2", "personal", "expediente", "expedientes"},
+	"expediente":   {"2", "personal", "expediente", "expedientes", "kardex", "cardex"},
 	"patrulla":     {"3", "patrullas", "patrulla", "vehiculo", "vehiculos"},
 	"armamento":    {"4", "armamentos", "armamento"},
 	"agenda":       {"5", "agenda"}, "metas": {"6", "metas", "poa"}, "menu": {"menu", "inicio", "volver"}, "ayuda": {"ayuda", "comandos", "ejemplos", "7"},

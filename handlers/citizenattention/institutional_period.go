@@ -57,6 +57,9 @@ func looksLikePeriod(s string) bool {
 	return strings.HasPrefix(s, "mes ") || strings.HasPrefix(s, "ano ") || strings.HasPrefix(s, "rango ") || strings.HasPrefix(s, "del ") || strings.HasPrefix(s, "desde ")
 }
 func parseInstitutionalPeriod(raw string, now time.Time) (institutionalPeriod, error) {
+	return parseInstitutionalPeriodMode(raw, now, false)
+}
+func parseInstitutionalPeriodMode(raw string, now time.Time, future bool) (institutionalPeriod, error) {
 	s := institutionalNormalize(raw)
 	loc := now.Location()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
@@ -66,12 +69,33 @@ func parseInstitutionalPeriod(raw string, now time.Time) (institutionalPeriod, e
 	switch s {
 	case "hoy":
 		p.From, p.To = today, today
+	case "manana":
+		if !future {
+			return p, bad
+		}
+		p.From = today.AddDate(0, 0, 1)
+		p.To = p.From
 	case "ayer":
 		p.From = today.AddDate(0, 0, -1)
 		p.To = p.From
 	case "esta semana":
 		p.From = today.AddDate(0, 0, -(int(today.Weekday())+6)%7)
 		p.To = today
+		if future {
+			p.To = p.From.AddDate(0, 0, 6)
+		}
+	case "proximos 7 dias":
+		if !future {
+			return p, bad
+		}
+		p.From = today
+		p.To = today.AddDate(0, 0, 6)
+	case "proxima semana":
+		if !future {
+			return p, bad
+		}
+		p.From = today.AddDate(0, 0, 7-(int(today.Weekday())+6)%7)
+		p.To = p.From.AddDate(0, 0, 6)
 	case "ultimos 7 dias", "7 dias":
 		p.From, p.To = today.AddDate(0, 0, -6), today
 	case "ultimos 30 dias", "30 dias":
@@ -177,10 +201,10 @@ func parseInstitutionalPeriod(raw string, now time.Time) (institutionalPeriod, e
 			}
 		}
 	}
-	if p.From.IsZero() || p.From.Year() < 1900 || p.From.After(p.To) || p.From.After(today) || p.To.Year() > 9998 {
+	if p.From.IsZero() || p.From.Year() < 1900 || p.From.After(p.To) || (!future && p.From.After(today)) || p.To.Year() > 9998 {
 		return p, bad
 	}
-	if p.To.After(today) {
+	if !future && p.To.After(today) {
 		p.To = today
 	}
 	return p, nil

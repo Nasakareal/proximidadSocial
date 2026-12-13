@@ -13,15 +13,15 @@ type institutionalOption struct {
 
 var institutionalOptions = []institutionalOption{
 	{"estadisticas", "Estadísticas de proximidad social", "/activities/statistics", []string{"actividades.estadisticas_ver"}, "inst_stats", "1", "Estadísticas", "Consulta por mes, fechas e indicadores"},
-	{"expediente", "Expedientes de personal", "/settings/personal", []string{"configuracion.ver", "personal.ver"}, "inst_personal", "2", "Personal", "Consulta de expedientes en el sistema"},
+	{"expediente", "Expedientes de personal", "/settings/personal", []string{"configuracion.ver", "personal.ver", "personal.datos_sensibles"}, "inst_personal", "2", "Personal", "Expediente y documentos por WhatsApp"},
 	{"patrulla", "Inventario vehicular", "/settings/patrullas", []string{"configuracion.ver", "patrullas.ver"}, "inst_vehicles", "3", "Patrullas", "Consulta del inventario vehicular"},
-	{"armamento", "Inventario de armamento", "/settings/armamentos", []string{"configuracion.ver", "armamentos.ver"}, "inst_inventory", "4", "Armamento", "Acceso al inventario administrativo"},
+	{"armamento", "Inventario de armamento", "/settings/armamentos", []string{"configuracion.ver", "armamentos.ver"}, "inst_inventory", "4", "Armamento", "Ficha e inventario administrativo"},
 	{"agenda", "Agenda de actividades", "/activities/agenda", []string{"agenda.ver"}, "inst_agenda", "5", "Agenda", "Actividades programadas"},
 	{"metas", "Metas POA", "/activities/goals", []string{"metas_poa.ver"}, "inst_goals", "6", "Metas POA", "Consulta de avances y metas"},
 	{"ayuda", "Ayuda", "", []string{"whatsapp.consultar"}, "inst_help", "7", "Ayuda y ejemplos", "Comandos, periodos y cómo buscar"},
 }
 
-const institutionalIntro = "Selecciona la información que deseas consultar. Las consultas respetan los permisos de tu cuenta; los datos privados requieren iniciar sesión en el sistema."
+const institutionalIntro = "Selecciona la información que deseas consultar. Las consultas respetan los permisos de tu cuenta; solo los teléfonos autorizados pueden recibir información institucional."
 
 func institutionalMenuPayload(allowed []institutionalOption) map[string]any {
 	rows := make([]map[string]string, 0, len(allowed))
