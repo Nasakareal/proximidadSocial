@@ -29,7 +29,7 @@ func institutionalMenuPayload(allowed []institutionalOption) map[string]any {
 		"header": map[string]string{"type": "text", "text": "Proximidad Social | Institucional"},
 		"body":   map[string]string{"text": institutionalIntro},
 		"footer": map[string]string{"text": "Guardia Civil Michoacán"},
-		"action": map[string]any{"button": "Ver consultas", "sections": []map[string]any{{"title": "Consultas institucionales", "rows": rows}}},
+		"action": map[string]any{"button": "Ver consultas", "sections": []map[string]any{{"title": "Consultas", "rows": rows}}},
 	}}
 }
 

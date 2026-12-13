@@ -20,7 +20,14 @@ func TestInstitutionalNativeMenu(t *testing.T) {
 	if utf8.RuneCountInString(action["button"].(string)) > 20 {
 		t.Fatal("button too long")
 	}
-	rows := action["sections"].([]map[string]any)[0]["rows"].([]map[string]string)
+	sections := action["sections"].([]map[string]any)
+	if len(sections) != 1 || utf8.RuneCountInString(sections[0]["title"].(string)) > 24 {
+		t.Fatal("invalid section title")
+	}
+	if utf8.RuneCountInString(interactive["header"].(map[string]string)["text"]) > 60 || utf8.RuneCountInString(interactive["footer"].(map[string]string)["text"]) > 60 || utf8.RuneCountInString(interactive["body"].(map[string]string)["text"]) > 1024 {
+		t.Fatal("invalid header, footer or body length")
+	}
+	rows := sections[0]["rows"].([]map[string]string)
 	if len(rows) != 6 || len(rows) > 10 {
 		t.Fatal("invalid number of options")
 	}

@@ -172,9 +172,9 @@ func receiveInstitutional(ctx context.Context, m incoming, ts, now int64) (bool,
 			res = sendText(ctx, m.From, "Tu cuenta no tiene módulos de consulta habilitados. Contacta al administrador.")
 		} else {
 			res = sendMessage(ctx, m.From, institutionalMenuPayload(allowed))
+			log.Printf("whatsapp: institutional interactive menu v2 state=%s HTTP=%d code=%d", res.State, res.HTTPStatus, res.ErrorCode)
 			if res.State == "failed" && res.HTTPStatus == 400 && (res.ErrorCode == 100 || res.ErrorCode == 131009) {
-				log.Print("whatsapp: institutional interactive menu rejected; using text menu")
-				res = sendText(ctx, m.From, institutionalMenuText(allowed))
+				res = sendText(ctx, m.From, "No se pudo mostrar el menú interactivo. Escribe MENU para reintentar o contacta al administrador.")
 			}
 		}
 	} else {
