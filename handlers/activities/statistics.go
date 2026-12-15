@@ -33,7 +33,7 @@ func StatisticsIndex(r *web.Request) *web.Response {
 	if failure != nil {
 		return failure
 	}
-	if !a.Statistics || (!a.ViewOwn && !a.ViewAll) {
+	if !a.Statistics || !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	zone, err := time.LoadLocation("America/Mexico_City")
@@ -48,7 +48,13 @@ func StatisticsIndex(r *web.Request) *web.Response {
 	 EXISTS (SELECT 1 FROM activity_photos p WHERE p.activity_id=a.id) AS evidence,
 	 a.attendees, a.children, a.students
 	 FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
-	 WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND (? OR a.user_id=?)`, actor.ID, a.Beta, a.ViewAll, actor.ID)
+	 WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=?
+	 AND (? OR a.user_id=? OR (? AND EXISTS (
+	  SELECT 1 FROM personals actor_personal
+	  INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
+	  WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
+	  AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+	 )))`, actor.ID, a.Beta, a.ViewAll, actor.ID, a.ViewTeam, actor.ID)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -67,7 +73,7 @@ func StatisticsIndex(r *web.Request) *web.Response {
 	}
 	return mobilehttp.View(r, "Activities/Statistics", inertia.Props{
 		"user": actor, "rows": rows, "today": time.Now().In(zone).Format("2006-01-02"),
-		"canExportStatistics": a.StatisticsExport, "canViewActivities": true, "canViewAllActivities": a.ViewAll,
+		"canExportStatistics": a.StatisticsExport, "canViewActivities": true, "canViewAllActivities": a.ViewAll || a.ViewTeam,
 		"canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
 	}).WithHeader("Cache-Control", "private, no-store")
 }

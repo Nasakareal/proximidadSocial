@@ -37,11 +37,11 @@ func (e *fieldError) Error() string       { return e.message }
 func invalid(field, message string) error { return &fieldError{field, message} }
 
 type access struct {
-	ViewOwn, ViewAll, Create, EditOwn, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings bool
-	Map, Statistics, Export, StatisticsExport, AgendaView, AgendaCreate, AgendaEdit, AgendaCancel, AgendaComplete           bool
-	Beta                                                                                                                    bool
-	ActivityLimit                                                                                                           int64
-	StorageLimitBytes                                                                                                       int64
+	ViewOwn, ViewTeam, ViewAll, Create, EditOwn, EditTeam, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings bool
+	Map, Statistics, Export, StatisticsExport, AgendaView, AgendaCreate, AgendaEdit, AgendaCancel, AgendaComplete                               bool
+	Beta                                                                                                                                        bool
+	ActivityLimit                                                                                                                               int64
+	StorageLimitBytes                                                                                                                           int64
 }
 
 func permissions(ctx context.Context, id int64) (access, error) {
@@ -62,8 +62,8 @@ func permissions(ctx context.Context, id int64) (access, error) {
 		name   string
 		target *bool
 	}{
-		{"actividades.ver", &a.ViewOwn}, {"actividades.ver_todas", &a.ViewAll},
-		{"actividades.crear", &a.Create}, {"actividades.editar", &a.EditOwn}, {"actividades.editar_todas", &a.EditAll},
+		{"actividades.ver", &a.ViewOwn}, {"actividades.ver_equipo", &a.ViewTeam}, {"actividades.ver_todas", &a.ViewAll},
+		{"actividades.crear", &a.Create}, {"actividades.editar", &a.EditOwn}, {"actividades.editar_equipo", &a.EditTeam}, {"actividades.editar_todas", &a.EditAll},
 		{"actividades.eliminar", &a.Delete}, {"actividades.fecha_manual", &a.ManualDate},
 		{"actividades.ubicacion_manual", &a.ManualLocation}, {"actividades.contacto_ver", &a.ViewContact},
 		{"actividades.mapa_ver", &a.Map}, {"actividades.estadisticas_ver", &a.Statistics}, {"actividades.exportar", &a.Export}, {"actividades.estadisticas_exportar", &a.StatisticsExport},
@@ -77,15 +77,46 @@ func permissions(ctx context.Context, id int64) (access, error) {
 		*p.target = allowed
 	}
 	if a.Beta {
+		a.ViewTeam = false
 		a.ViewAll = false
+		a.EditTeam = false
 		a.EditAll = false
 		a.ViewSettings = false
 		a.EditSettings = false
 	}
 	return a, nil
 }
-func (a access) canView(own bool) bool { return a.ViewAll || (own && a.ViewOwn) }
-func (a access) canEdit(own bool) bool { return a.canView(own) && (a.EditAll || (own && a.EditOwn)) }
+func (a access) hasView() bool { return a.ViewOwn || a.ViewTeam || a.ViewAll }
+func (a access) hasEdit() bool { return a.EditOwn || a.EditTeam || a.EditAll }
+func (a access) canView(own, team bool) bool {
+	return a.ViewAll || (team && a.ViewTeam) || (own && a.ViewOwn)
+}
+func (a access) canEdit(own, team bool) bool {
+	return a.canView(own, team) && (a.EditAll || (team && a.EditTeam) || (own && a.EditOwn))
+}
+
+func sameTurn(ctx context.Context, actorID, ownerID int64) (bool, error) {
+	if actorID <= 0 || ownerID <= 0 || actorID == ownerID {
+		return actorID == ownerID && actorID > 0, nil
+	}
+
+	count, err := db.SelectOne[int](ctx, `
+		SELECT COUNT(*)
+		FROM personals actor_personal
+		INNER JOIN personals owner_personal
+			ON owner_personal.turno = actor_personal.turno
+		WHERE actor_personal.user_id = ?
+		AND owner_personal.user_id = ?
+		AND actor_personal.turno <> ''
+		AND actor_personal.deleted_at IS NULL
+		AND owner_personal.deleted_at IS NULL
+	`, actorID, ownerID)
+	if err != nil {
+		return false, err
+	}
+
+	return count > 0, nil
+}
 
 func authorize(r *web.Request) (*models.User, access, *web.Response) {
 	actor := models.CurrentUser(r)
@@ -132,6 +163,7 @@ type ActivityRow struct {
 	ID                int64    `json:"id"`
 	OwnerName         string   `json:"owner_name"`
 	IsOwn             bool     `json:"is_own"`
+	IsTeam            bool     `json:"is_team"`
 	SectorID          int64    `json:"sector_id"`
 	SectorName        string   `json:"sector_name"`
 	ActivityTypeID    int64    `json:"activity_type_id"`
@@ -201,15 +233,28 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
 	query := `SELECT a.id, a.legacy_poa_folio, DATE_FORMAT(COALESCE(a.scheduled_at, IF(a.status<>'realizada',a.activity_at,NULL)), '%Y-%m-%dT%H:%i:%sZ') AS scheduled_at, a.agenda_note,
  (SELECT COUNT(*) FROM activity_photos p WHERE p.activity_id=a.id) AS photo_count,
  CASE WHEN EXISTS (SELECT 1 FROM role_user ru JOIN roles rr ON rr.id=ru.role_id WHERE ru.user_id=a.user_id AND rr.name='super_admin') THEN 'Cuenta institucional' ELSE u.name END AS owner_name,
- (a.user_id = ?) AS is_own, a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
+ (a.user_id = ?) AS is_own,
+ EXISTS (
+  SELECT 1 FROM personals actor_personal
+  INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
+  WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
+  AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+ ) AS is_team,
+ a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
  DATE_FORMAT(a.activity_at, '%Y-%m-%dT%H:%i:%sZ') AS activity_at,
  a.status, a.municipality, a.place, a.street, a.street_number, a.neighborhood, a.liaison, a.description, a.attendees, a.children, a.students, a.attendance_notes, a.agreements,
  CASE WHEN ? THEN a.contact ELSE NULL END AS contact,
  a.latitude, a.longitude, a.location_source, a.location_accuracy_m,
  DATE_FORMAT(a.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, DATE_FORMAT(a.updated_at, '%Y-%m-%dT%H:%i:%sZ') AS updated_at
  FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
- WHERE a.deleted_at IS NULL AND a.is_test=? AND (? OR a.user_id = ?)`
-	args := []any{actor.ID, a.ViewContact, a.Beta, a.ViewAll, actor.ID}
+ WHERE a.deleted_at IS NULL AND a.is_test=?
+ AND (? OR a.user_id=? OR (? AND EXISTS (
+  SELECT 1 FROM personals actor_scope
+  INNER JOIN personals owner_scope ON owner_scope.turno=actor_scope.turno
+  WHERE actor_scope.user_id=? AND owner_scope.user_id=a.user_id
+  AND actor_scope.turno<>'' AND actor_scope.deleted_at IS NULL AND owner_scope.deleted_at IS NULL
+ )))`
+	args := []any{actor.ID, actor.ID, a.ViewContact, a.Beta, a.ViewAll, actor.ID, a.ViewTeam, actor.ID}
 	if agenda {
 		query += ` AND (a.scheduled_at IS NOT NULL OR a.status<>'realizada')`
 	} else {
@@ -236,9 +281,9 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
 		rows = []ActivityRow{}
 	}
 	for i := range rows {
-		rows[i].CanEdit = a.canEdit(rows[i].IsOwn) && (!agenda || a.AgendaEdit)
-		rows[i].CanComplete = agenda && a.AgendaComplete && a.canEdit(rows[i].IsOwn)
-		rows[i].CanDelete = a.Delete && a.canView(rows[i].IsOwn)
+		rows[i].CanEdit = a.canEdit(rows[i].IsOwn, rows[i].IsTeam) && (!agenda || a.AgendaEdit)
+		rows[i].CanComplete = agenda && a.AgendaComplete && a.canEdit(rows[i].IsOwn, rows[i].IsTeam)
+		rows[i].CanDelete = a.Delete && a.canView(rows[i].IsOwn, rows[i].IsTeam)
 	}
 	return rows, nil
 }
@@ -251,7 +296,7 @@ func APIShow(r *web.Request) *web.Response {
 	if denied != nil {
 		return denied
 	}
-	if !a.ViewOwn && !a.ViewAll {
+	if !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	id, err := r.PathInt("id")
@@ -273,7 +318,7 @@ func index(r *web.Request, mobile bool) *web.Response {
 	if failure != nil {
 		return failure
 	}
-	if !a.ViewOwn && !a.ViewAll {
+	if !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	var before int64
@@ -311,8 +356,8 @@ func index(r *web.Request, mobile bool) *web.Response {
 	}
 	props := inertia.Props{
 		"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "reverseGeocodingEnabled": strings.TrimSpace(os.Getenv("ACTIVITY_GEOCODER_URL")) != "",
-		"canViewActivities": a.ViewOwn || a.ViewAll, "canViewAllActivities": a.ViewAll,
-		"canCreateActivities": a.Create && a.canView(true), "canAttachOnCreate": a.canEdit(true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll,
+		"canViewActivities": a.hasView(), "canViewAllActivities": a.ViewAll || a.ViewTeam,
+		"canCreateActivities": a.Create && a.canView(true, true), "canAttachOnCreate": a.canEdit(true, true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll || a.EditTeam,
 		"canDeleteActivities": a.Delete, "canManualDate": a.ManualDate, "canManualLocation": a.ManualLocation,
 		"canExportActivities": a.Export, "canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
 	}
@@ -520,10 +565,10 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 	if completing && (!a.AgendaView || !a.AgendaComplete) {
 		return web.Abort(http.StatusForbidden)
 	}
-	if creating && (!a.Create || !a.canView(true)) {
+	if creating && (!a.Create || !a.canView(true, true)) {
 		return web.Abort(http.StatusForbidden)
 	}
-	if !creating && ((!a.ViewOwn && !a.ViewAll) || (!a.EditOwn && !a.EditAll)) {
+	if !creating && (!a.hasView() || !a.hasEdit()) {
 		return web.Abort(http.StatusForbidden)
 	}
 	var id int64
@@ -551,7 +596,7 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 		}
 		var old lockedActivity
 		if creating {
-			if !a.Create || !a.canView(true) {
+			if !a.Create || !a.canView(true, true) {
 				return errForbidden
 			}
 			if a.Beta {
@@ -572,10 +617,14 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 				return err
 			}
 			own := old.UserID == actor.ID
-			if !a.canView(own) {
+			team, err := sameTurn(ctx, actor.ID, old.UserID)
+			if err != nil {
+				return err
+			}
+			if !a.canView(own, team) {
 				return errHidden
 			}
-			if !a.canEdit(own) {
+			if !a.canEdit(own, team) {
 				return errForbidden
 			}
 		}
@@ -668,7 +717,7 @@ func destroy(r *web.Request, mobile bool) *web.Response {
 	if denied != nil {
 		return denied
 	}
-	if !a.Delete || (!a.ViewOwn && !a.ViewAll) {
+	if !a.Delete || !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	id, err := r.PathInt("id")
@@ -695,7 +744,11 @@ func destroy(r *web.Request, mobile bool) *web.Response {
 		if err != nil {
 			return err
 		}
-		if !a.canView(old.UserID == actor.ID) {
+		team, err := sameTurn(ctx, actor.ID, old.UserID)
+		if err != nil {
+			return err
+		}
+		if !a.canView(old.UserID == actor.ID, team) {
 			return errHidden
 		}
 		if old.Status != "realizada" {
@@ -722,7 +775,7 @@ func ReverseGeocode(r *web.Request) *web.Response {
 	if denied != nil {
 		return denied
 	}
-	if !((a.Create && a.canView(true)) || (a.ManualLocation && ((a.EditOwn && a.canView(true)) || (a.EditAll && (a.ViewOwn || a.ViewAll))))) {
+	if !((a.Create && a.canView(true, true)) || (a.ManualLocation && a.hasEdit() && a.hasView())) {
 		return web.Abort(http.StatusForbidden)
 	}
 	endpoint := strings.TrimSpace(os.Getenv("ACTIVITY_GEOCODER_URL"))

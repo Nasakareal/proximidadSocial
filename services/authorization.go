@@ -14,7 +14,7 @@ func IsSuperAdmin(ctx context.Context, userID int64) (bool, error) {
 	allowed, err := db.Table("role_user").
 		Join("roles", "roles.id", "=", "role_user.role_id").
 		Where("role_user.user_id", "=", userID).
-		WhereIn("roles.name", []any{"super_admin", BetaTesterRole}).
+		Where("roles.name", "=", "super_admin").
 		Where("roles.is_active", "=", true).
 		Exists(ctx)
 

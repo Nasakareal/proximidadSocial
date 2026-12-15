@@ -18,6 +18,10 @@ func HasPermission(
 		return false, nil
 	}
 
+	if IsDeletionPermission(permission) {
+		return IsSuperAdmin(ctx, userID)
+	}
+
 	count, err := db.SelectOne[int](ctx, `
 		SELECT COUNT(*)
 		FROM role_user ru
@@ -44,6 +48,15 @@ func HasPermission(
 	}
 
 	return count > 0, nil
+}
+
+func IsDeletionPermission(permission string) bool {
+	parts := strings.SplitN(strings.TrimSpace(permission), ".", 2)
+	if len(parts) != 2 {
+		return false
+	}
+
+	return parts[1] == "eliminar" || strings.HasPrefix(parts[1], "eliminar_")
 }
 
 func HasAnyPermission(

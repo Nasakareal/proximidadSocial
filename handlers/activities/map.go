@@ -50,7 +50,7 @@ func mapIndex(r *web.Request, mobile, catalogsOnly bool) *web.Response {
 	if failure != nil {
 		return failure
 	}
-	if (!catalogsOnly && !a.Map) || (!a.ViewOwn && !a.ViewAll) {
+	if (!catalogsOnly && !a.Map) || !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	sectors, err := db.Select[CatalogOption](r, `SELECT id, name, is_active FROM activity_sectors WHERE is_test=? ORDER BY name`, a.Beta)
@@ -68,7 +68,7 @@ func mapIndex(r *web.Request, mobile, catalogsOnly bool) *web.Response {
 		types = []CatalogOption{}
 	}
 	props := inertia.Props{
-		"user": actor, "canViewActivities": true, "canViewAllActivities": a.ViewAll,
+		"user": actor, "canViewActivities": true, "canViewAllActivities": a.ViewAll || a.ViewTeam,
 		"canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
 		"sectors": sectors, "types": types, "municipalities": municipalities,
 		"tileURL":         strings.TrimSpace(os.Getenv("ACTIVITY_MAP_TILE_URL")),
@@ -85,7 +85,7 @@ func MapPoints(r *web.Request) *web.Response {
 	if failure != nil {
 		return failure
 	}
-	if !a.Map || (!a.ViewOwn && !a.ViewAll) {
+	if !a.Map || !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	bad := func(message string) *web.Response {
@@ -106,9 +106,17 @@ func MapPoints(r *web.Request) *web.Response {
 	}
 	where := ` FROM activities a WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=?`
 	args := []any{a.Beta}
-	if !a.ViewAll || q.Get("own") == "1" {
+	if q.Get("own") == "1" || (!a.ViewAll && !a.ViewTeam) {
 		where += ` AND a.user_id = ?`
 		args = append(args, actor.ID)
+	} else if a.ViewTeam && !a.ViewAll {
+		where += ` AND (a.user_id=? OR EXISTS (
+		 SELECT 1 FROM personals actor_personal
+		 INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
+		 WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
+		 AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+		))`
+		args = append(args, actor.ID, actor.ID)
 	}
 	for _, f := range []struct{ key, column string }{{"sector", "sector_id"}, {"type", "activity_type_id"}} {
 		if value := q.Get(f.key); value != "" {

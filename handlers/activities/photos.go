@@ -72,7 +72,11 @@ func PhotosIndex(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	if !a.canView(owner == actor.ID) {
+	team, err := sameTurn(r, actor.ID, owner)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !a.canView(owner == actor.ID, team) {
 		return web.Abort(http.StatusNotFound)
 	}
 	before := int64(0)
@@ -82,7 +86,7 @@ func PhotosIndex(r *web.Request) *web.Response {
 			return web.Abort(http.StatusBadRequest)
 		}
 	}
-	items, err := db.Select[photoItem](r, `SELECT p.id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND a.id=? AND (? OR a.user_id=?) AND (?=0 OR p.id<?) ORDER BY p.id DESC LIMIT 25`, a.Beta, id, a.ViewAll, actor.ID, before, before)
+	items, err := db.Select[photoItem](r, `SELECT p.id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND a.id=? AND (?=0 OR p.id<?) ORDER BY p.id DESC LIMIT 25`, a.Beta, id, before, before)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -107,14 +111,22 @@ func PhotoShow(r *web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
 	}
 	photoID, err := r.PathInt("photo")
-	if err != nil || photoID <= 0 || (!a.ViewOwn && !a.ViewAll) {
+	if err != nil || photoID <= 0 || !a.hasView() {
 		return web.Abort(http.StatusNotFound)
 	}
 	item, err := db.SelectOne[struct {
 		StoragePath string `json:"storage_path"`
-	}](r, `SELECT p.storage_path FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE p.id=? AND a.id=? AND a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND (? OR a.user_id=?)`, photoID, id, a.Beta, a.ViewAll, actor.ID)
+		UserID      int64  `json:"user_id"`
+	}](r, `SELECT p.storage_path, a.user_id FROM activity_photos p JOIN activities a ON a.id=p.activity_id WHERE p.id=? AND a.id=? AND a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=? AND (?=0 OR a.user_id=?)`, photoID, id, a.Beta, a.Beta, actor.ID)
 	if err != nil {
 		return failure(err)
+	}
+	team, err := sameTurn(r, actor.ID, item.UserID)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !a.canView(item.UserID == actor.ID, team) {
+		return web.Abort(http.StatusNotFound)
 	}
 	path, err := photoPath(item.StoragePath, a.Beta)
 	if err != nil {
@@ -145,10 +157,14 @@ func PhotoStore(r *web.Request) *web.Response {
 	if err != nil {
 		return failure(err)
 	}
-	if !a.canView(owner == actor.ID) {
+	team, err := sameTurn(r, actor.ID, owner)
+	if err != nil {
+		return web.Fail(err)
+	}
+	if !a.canView(owner == actor.ID, team) {
 		return web.Abort(http.StatusNotFound)
 	}
-	if !a.canEdit(owner == actor.ID) {
+	if !a.canEdit(owner == actor.ID, team) {
 		return web.Abort(http.StatusForbidden)
 	}
 	input, err := r.JSON[struct {
@@ -201,10 +217,14 @@ func PhotoStore(r *web.Request) *web.Response {
 			return err
 		}
 		own := old.UserID == actor.ID
-		if !current.canView(own) {
+		team, err := sameTurn(ctx, actor.ID, old.UserID)
+		if err != nil {
+			return err
+		}
+		if !current.canView(own, team) {
 			return errHidden
 		}
-		if !current.canEdit(own) {
+		if !current.canEdit(own, team) {
 			return errForbidden
 		}
 		if old.Status != "realizada" {

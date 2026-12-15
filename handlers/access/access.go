@@ -449,6 +449,10 @@ func syncPermissions(
 			return err
 		}
 
+		if services.IsDeletionPermission(name) {
+			return errForbidden
+		}
+
 		if !super {
 			allowed, err := services.HasPermission(ctx, actorID, name)
 			if err != nil {

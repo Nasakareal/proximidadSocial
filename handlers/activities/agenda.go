@@ -94,7 +94,7 @@ func AgendaIndex(r *web.Request) *web.Response {
 	if denied != nil {
 		return denied
 	}
-	if !a.AgendaView || (!a.ViewOwn && !a.ViewAll) {
+	if !a.AgendaView || !a.hasView() {
 		return web.Abort(http.StatusForbidden)
 	}
 	rows, err := activityRows(r, actor, a, 0, 0, false, true)
@@ -113,7 +113,7 @@ func AgendaIndex(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	return mobilehttp.View(r, "Activities/Agenda", inertia.Props{"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "today": time.Now().In(zone).Format("2006-01-02"), "nowLocal": time.Now().In(zone).Format("2006-01-02T15:04"), "canViewActivities": true, "canViewAllActivities": a.ViewAll, "canCreateActivities": a.AgendaCreate && a.Create && a.canView(true), "canCancelAgenda": a.AgendaCancel, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings}).WithHeader("Cache-Control", "private, no-store")
+	return mobilehttp.View(r, "Activities/Agenda", inertia.Props{"user": actor, "activities": rows, "sectors": sectors, "types": types, "municipalities": municipalities, "today": time.Now().In(zone).Format("2006-01-02"), "nowLocal": time.Now().In(zone).Format("2006-01-02T15:04"), "canViewActivities": true, "canViewAllActivities": a.ViewAll || a.ViewTeam, "canCreateActivities": a.AgendaCreate && a.Create && a.canView(true, true), "canCancelAgenda": a.AgendaCancel, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings}).WithHeader("Cache-Control", "private, no-store")
 }
 
 func AgendaStore(r *web.Request) *web.Response  { return saveAgenda(r, true) }
@@ -127,10 +127,10 @@ func saveAgenda(r *web.Request, creating bool) *web.Response {
 	if !a.AgendaView || (creating && !a.AgendaCreate) || (!creating && !a.AgendaEdit) {
 		return web.Abort(http.StatusForbidden)
 	}
-	if creating && (!a.Create || !a.canView(true)) {
+	if creating && (!a.Create || !a.canView(true, true)) {
 		return web.Abort(http.StatusForbidden)
 	}
-	if !creating && ((!a.ViewOwn && !a.ViewAll) || (!a.EditOwn && !a.EditAll)) {
+	if !creating && (!a.hasView() || !a.hasEdit()) {
 		return web.Abort(http.StatusForbidden)
 	}
 	var id int64
@@ -160,7 +160,7 @@ func saveAgenda(r *web.Request, creating bool) *web.Response {
 		}
 		var old lockedActivity
 		if creating {
-			if !a.Create || !a.canView(true) {
+			if !a.Create || !a.canView(true, true) {
 				return errForbidden
 			}
 			if a.Beta {
@@ -180,10 +180,14 @@ func saveAgenda(r *web.Request, creating bool) *web.Response {
 			if err != nil {
 				return err
 			}
-			if !a.canView(old.UserID == actor.ID) {
+			team, err := sameTurn(ctx, actor.ID, old.UserID)
+			if err != nil {
+				return err
+			}
+			if !a.canView(old.UserID == actor.ID, team) {
 				return errHidden
 			}
-			if !a.canEdit(old.UserID == actor.ID) {
+			if !a.canEdit(old.UserID == actor.ID, team) {
 				return errForbidden
 			}
 			if form.Status != old.Status && (form.Status == "cancelada" || old.Status == "cancelada") && !a.AgendaCancel {

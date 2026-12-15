@@ -137,7 +137,7 @@ func File(r *web.Request) *web.Response {
 	return reply(f)
 }
 func Remove(r *web.Request) *web.Response {
-	u, d := authorize(r, "archivos", "gestionar_archivos")
+	u, d := authorize(r, "archivos", "eliminar_archivos")
 	if d != nil {
 		return d
 	}
@@ -154,7 +154,7 @@ func Remove(r *web.Request) *web.Response {
 		return web.Abort(404)
 	}
 	e = db.Transaction(r, func(ctx context.Context) error {
-		if e := recheck(ctx, u, "archivos", "gestionar_archivos"); e != nil {
+		if e := recheck(ctx, u, "archivos", "eliminar_archivos"); e != nil {
 			return e
 		}
 		if _, e := db.SelectOne[int64](ctx, `SELECT id FROM patrullas WHERE id=? FOR UPDATE`, id); e != nil {

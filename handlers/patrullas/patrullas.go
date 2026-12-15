@@ -170,7 +170,7 @@ func Index(r *web.Request) *web.Response {
 		return d
 	}
 	g := map[string]bool{}
-	for _, p := range []string{"crear", "editar", "estatus", "archivos", "gestionar_archivos"} {
+	for _, p := range []string{"crear", "editar", "estatus", "archivos", "gestionar_archivos", "eliminar_archivos"} {
 		ok, e := allowed(r, u.ID, p)
 		if e != nil {
 			return failure(e)
