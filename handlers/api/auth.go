@@ -254,7 +254,13 @@ func Me(r *web.Request) *web.Response {
 		names = append(names, permission.Name)
 	}
 
+	accessVersion, err := services.PushAccessHash(r, user.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
 	return response(map[string]any{
+		"access_version":      accessVersion,
+		"mobile_sync_version": 1,
 		"user": map[string]any{
 			"id":    user.ID,
 			"name":  user.Name,
@@ -276,8 +282,11 @@ func Logout(r *web.Request) *web.Response {
 	}
 
 	err := db.Transaction(r, func(ctx context.Context) error {
+		if _, err := db.Exec(ctx, `DELETE d FROM mobile_push_devices d JOIN personal_access_tokens t ON t.id=d.session_id WHERE t.user_id=? AND t.token=?`, user.ID, services.HashToken(r.BearerToken())); err != nil {
+			return err
+		}
 		_, err := db.Exec(ctx, `
-			UPDATE personal_access_tokens
+            UPDATE personal_access_tokens
 			SET revoked_at = NOW(),
 				updated_at = NOW()
 			WHERE user_id = ?

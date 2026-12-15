@@ -230,6 +230,17 @@ func PhotoStore(r *web.Request) *web.Response {
 		if old.Status != "realizada" {
 			return invalid("image", "Registra la realización de la actividad antes de adjuntar evidencias.")
 		}
+		existing, err := db.SelectOne[int64](ctx, `SELECT id FROM activity_photos WHERE activity_id=? AND storage_path=? LIMIT 1`, id, name)
+		if err == nil {
+			photoID = existing
+			if _, statErr := os.Stat(path); statErr == nil {
+				return nil
+			} else if !os.IsNotExist(statErr) {
+				return statErr
+			}
+		} else if !db.IsNotFound(err) {
+			return err
+		}
 		if current.Beta {
 			if _, err := db.SelectOne[int64](ctx, `SELECT user_id FROM beta_testers WHERE user_id=? AND is_active=1 AND expires_at>NOW() FOR UPDATE`, actor.ID); err != nil {
 				return err
@@ -244,17 +255,6 @@ func PhotoStore(r *web.Request) *web.Response {
 			if usage.Count >= 5 || usage.Bytes+int64(encoded.Len()) > current.StorageLimitBytes {
 				return invalid("image", "Alcanzaste el límite de fotografías o almacenamiento de prueba.")
 			}
-		}
-		existing, err := db.SelectOne[int64](ctx, `SELECT id FROM activity_photos WHERE activity_id=? AND storage_path=? LIMIT 1`, id, name)
-		if err == nil {
-			photoID = existing
-			if _, statErr := os.Stat(path); statErr == nil {
-				return nil
-			} else if !os.IsNotExist(statErr) {
-				return statErr
-			}
-		} else if !db.IsNotFound(err) {
-			return err
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err

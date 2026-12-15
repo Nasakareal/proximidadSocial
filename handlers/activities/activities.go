@@ -2,6 +2,8 @@ package activities
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -192,6 +195,8 @@ type ActivityRow struct {
 }
 
 type ActivityForm struct {
+	ClientUUID             string   `json:"client_uuid"`
+	CapturedAt             string   `json:"captured_at"`
 	Street                 string   `json:"street"`
 	StreetNumber           string   `json:"street_number"`
 	Neighborhood           string   `json:"neighborhood"`
@@ -557,6 +562,8 @@ func APIUpdate(r *web.Request) *web.Response { return save(r, false, true, false
 func AgendaComplete(r *web.Request) *web.Response    { return save(r, false, false, true) }
 func APIAgendaComplete(r *web.Request) *web.Response { return save(r, false, true, true) }
 
+var clientUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
 func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 	actor, a, denied := authorize(r)
 	if denied != nil {
@@ -586,6 +593,32 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 	if err := form.validate(); err != nil {
 		return failure(err)
 	}
+	uuid := strings.ToLower(strings.TrimSpace(form.ClientUUID))
+	var captured *time.Time
+	var payloadHash string
+	if uuid != "" {
+		if !mobile || !creating || !clientUUIDPattern.MatchString(uuid) {
+			return web.Invalid("client_uuid", "Identificador de alta inválido.")
+		}
+		form.ClientUUID = uuid
+		if form.CapturedAt != "" {
+			t, e := time.Parse(time.RFC3339Nano, form.CapturedAt)
+			if e != nil || t.After(time.Now().Add(5*time.Minute)) {
+				return web.Invalid("captured_at", "Fecha de captura inválida. Revisa el reloj del dispositivo.")
+			}
+			utc := t.UTC()
+			captured = &utc
+			form.CapturedAt = utc.Format(time.RFC3339Nano)
+		}
+		encoded, e := json.Marshal(form)
+		if e != nil {
+			return web.Fail(e)
+		}
+		hash := sha256.Sum256(encoded)
+		payloadHash = hex.EncodeToString(hash[:])
+	} else if form.CapturedAt != "" {
+		return web.Invalid("client_uuid", "La captura diferida requiere un UUID.")
+	}
 	err = db.Transaction(r, func(ctx context.Context) error {
 		a, err := permissions(ctx, actor.ID)
 		if err != nil {
@@ -598,6 +631,26 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 		if creating {
 			if !a.Create || !a.canView(true, true) {
 				return errForbidden
+			}
+			if uuid != "" {
+				if _, err := db.Exec(ctx, `INSERT INTO mobile_activity_submissions(user_id,is_test,client_uuid,payload_hash,captured_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE client_uuid=client_uuid`, actor.ID, a.Beta, uuid, payloadHash, captured); err != nil {
+					return err
+				}
+				type submission struct {
+					ActivityID  *int64 `json:"activity_id"`
+					PayloadHash string `json:"payload_hash"`
+				}
+				existing, err := db.SelectOne[submission](ctx, `SELECT activity_id,payload_hash FROM mobile_activity_submissions WHERE user_id=? AND is_test=? AND client_uuid=? FOR UPDATE`, actor.ID, a.Beta, uuid)
+				if err != nil {
+					return err
+				}
+				if existing.PayloadHash != payloadHash {
+					return invalid("client_uuid", "El UUID ya pertenece a otro envío. No se modificó ningún registro.")
+				}
+				if existing.ActivityID != nil {
+					id = *existing.ActivityID
+					return nil
+				}
 			}
 			if a.Beta {
 				if _, err := db.SelectOne[int64](ctx, `SELECT user_id FROM beta_testers WHERE user_id=? AND is_active=1 AND expires_at>NOW() FOR UPDATE`, actor.ID); err != nil {
@@ -643,6 +696,10 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 		if err != nil {
 			return err
 		}
+		if creating && captured != nil && a.ManualDate && date == nil && !captured.Before(time.Now().Add(-7*24*time.Hour)) && !captured.After(time.Now()) {
+			date = captured.Format("2006-01-02 15:04:05.000000")
+			dateReason = "Hora de captura declarada por dispositivo móvil"
+		}
 		changeLocation, lat, lon, source, accuracy, locationReason, err := location(&form, a, completing || (creating && !a.Beta))
 		if err != nil {
 			return err
@@ -657,7 +714,12 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 			if err != nil {
 				return err
 			}
-			return audit(ctx, r, actor, "actividades.crear", id, fmt.Sprintf("Registro de actividad; fecha manual: %t; origen de ubicación: %s", date != nil, form.LocationSource))
+			if uuid != "" {
+				if _, err := db.Exec(ctx, `UPDATE mobile_activity_submissions SET activity_id=? WHERE user_id=? AND is_test=? AND client_uuid=?`, id, actor.ID, a.Beta, uuid); err != nil {
+					return err
+				}
+			}
+			return audit(ctx, r, actor, "actividades.crear", id, fmt.Sprintf("Registro de actividad; fecha manual: %t; origen de ubicación: %s; captura móvil: %s", date != nil, form.LocationSource, form.CapturedAt))
 		}
 		if completing {
 			_, err = db.Exec(ctx, `UPDATE activities SET scheduled_at=COALESCE(scheduled_at,activity_at),activity_at=COALESCE(?,UTC_TIMESTAMP(6)),date_override_reason=? WHERE id=?`, date, dateReason, id)

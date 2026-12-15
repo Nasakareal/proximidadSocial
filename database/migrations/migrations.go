@@ -43,4 +43,5 @@ var All = []db.Migration{
 	{Name: "2026_12_12_040100_seed_resguardos_permissions", Run: seedResguardosPermissions},
 	{Name: "2026_12_12_050000_create_whatsapp_authorizations", Run: createWhatsappAuthorizations},
 	{Name: "2026_12_15_010000_seed_institutional_roles", Run: seedInstitutionalRoles},
+	{Name: "2026_12_15_020000_mobile_sync_push", Run: mobileSyncPush},
 }

@@ -1,0 +1,11 @@
+[Unit]
+Description=Procesar avisos pendientes de Proximidad Social
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=proximidadsocial-push.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Recordatorios y eventos Firebase de Proximidad Social
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=proximidadsocial
+WorkingDirectory=/opt/proximidadsocial
+Environment=GOOGLE_APPLICATION_CREDENTIALS=/etc/proximidadsocial/firebase-admin.json
+ExecStart=/opt/proximidadsocial/app notifications:send
+TimeoutStartSec=75
+UMask=0077

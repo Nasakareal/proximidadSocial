@@ -42,6 +42,8 @@ func API(route *routing.Router, cfg *config.Config) {
 	protected.Post("/logout", api.Logout).
 		Name("api.v1.logout")
 
+	protected.Post("/push/register", api.RegisterPush).Name("api.v1.push.register")
+	protected.Get("/notifications", api.Notifications).Name("api.v1.notifications")
 	protected.Get("/dashboard", dashboard.APIShow).Name("api.v1.dashboard")
 	protected.Post("/dashboard/feed", dashboard.Feed).Name("api.v1.dashboard.feed")
 
