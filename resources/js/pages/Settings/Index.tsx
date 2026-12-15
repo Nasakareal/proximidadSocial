@@ -213,7 +213,7 @@ export default function Index({
                             <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300">
                                 Administración, organización y control de los
                                 recursos de la plataforma institucional de
-                                Proximidad Social y Violencia de Género Contra la Mujer.
+                                Proximidad Social y Atención a la Violencia de Género Contra la Mujer.
                             </p>
 
                             <div className="mt-6 inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-3 py-2 text-xs text-[#c4a9e0]">

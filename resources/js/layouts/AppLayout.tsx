@@ -98,7 +98,7 @@ const navigation: {
                     ],
                 },
                 { name: 'Atención ciudadana', icon: 'message', href: '/citizen-attention', permission: 'atencion_ciudadana.ver' },
-                { name: 'Violencia de género', icon: 'shield', href: '/gender-cases', permission: 'violencia_genero.ver' },
+                { name: 'Atención a la violencia de género', icon: 'shield', href: '/gender-cases', permission: 'violencia_genero.ver' },
             ],
         },
         {
@@ -216,7 +216,7 @@ export default function AppLayout({
                             className="flex min-w-0 items-center gap-3"
                         >
                             <img
-                                src="/img/proximidad_social_sin_fondo.png"
+                                src="/img/proximidad_social_sin_fondo.png?v=3"
                                 alt="Escudo institucional"
                                 className="h-12 w-12 shrink-0 object-contain"
                             />
@@ -227,7 +227,7 @@ export default function AppLayout({
                                 </p>
 
                                 <p className="mt-1 text-[10px] text-[#c4a9e0]">
-                                    Violencia de Género Contra la Mujer
+                                    Atención a la Violencia de Género Contra la Mujer
                                 </p>
                             </div>
                         </Link>

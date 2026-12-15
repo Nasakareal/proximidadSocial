@@ -28,7 +28,7 @@ export default function PrivacyPolicy() {
             <Head title="Política de Privacidad">
                 <meta
                     name="description"
-                    content="Política de Privacidad de la aplicación Proximidad Social y Violencia de Género Contra la Mujer."
+                    content="Política de Privacidad de la aplicación Proximidad Social y Atención a la Violencia de Género Contra la Mujer."
                 />
             </Head>
 
@@ -39,7 +39,7 @@ export default function PrivacyPolicy() {
                     <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-4 sm:px-8">
                         <Link href="/" className="flex items-center gap-3">
                             <img
-                                src="/img/proximidad_social_sin_fondo.png"
+                                src="/img/proximidad_social_sin_fondo.png?v=3"
                                 alt="Proximidad Social"
                                 className="h-14 w-14 object-contain"
                             />
@@ -74,7 +74,7 @@ export default function PrivacyPolicy() {
                                 </h1>
                                 <p className="mt-5 max-w-2xl text-base leading-8 text-slate-300 sm:text-lg">
                                     Esta política explica de forma clara cómo la aplicación Proximidad Social y
-                                    Violencia de Género Contra la Mujer recopila, usa, protege y comparte información.
+                                    Atención a la Violencia de Género Contra la Mujer recopila, usa, protege y comparte información.
                                 </p>
                                 <div className="mt-7 flex flex-wrap gap-x-8 gap-y-2 text-sm text-slate-400">
                                     <p>
@@ -353,7 +353,7 @@ export default function PrivacyPolicy() {
                     <div className="mx-auto flex max-w-6xl flex-col justify-between gap-4 px-5 py-8 text-sm sm:flex-row sm:items-center sm:px-8">
                         <p>© 2026 Secretaría de Seguridad Pública · Gobierno de Michoacán</p>
                         <p className="text-xs text-slate-400">
-                            Proximidad Social y Violencia de Género Contra la Mujer
+                            Proximidad Social y Atención a la Violencia de Género Contra la Mujer
                         </p>
                     </div>
                 </footer>

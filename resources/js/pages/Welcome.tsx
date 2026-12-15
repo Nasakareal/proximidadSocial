@@ -5,7 +5,7 @@ export default function Welcome() {
 
     return (
         <>
-            <Head title="Proximidad Social y Violencia de Género Contra la Mujer" />
+            <Head title="Proximidad Social y Atención a la Violencia de Género Contra la Mujer" />
 
             <div className="flex min-h-screen flex-col bg-[#f7f8fa] font-sans text-[#152238]">
 
@@ -16,7 +16,7 @@ export default function Welcome() {
 
                         <a href="/" className="flex items-center gap-5">
                             <img
-                                src="/img/proximidad_social_sin_fondo.png"
+                                src="/img/proximidad_social_sin_fondo.png?v=3"
                                 alt="Proximidad Social"
                                 className="h-16 w-16 object-contain sm:h-20 sm:w-20"
                             />
@@ -81,7 +81,7 @@ export default function Welcome() {
                                     Proximidad Social
 
                                     <span className="mt-3 block text-[#79529b]">
-                                        y Violencia de Género Contra la Mujer
+                                        y Atención a la Violencia de Género Contra la Mujer
                                     </span>
 
                                 </h1>
@@ -135,8 +135,8 @@ export default function Welcome() {
                                     <div className="absolute h-full w-full scale-125 rounded-full border border-[#79529b]/5" />
 
                                     <img
-                                        src="/img/proximidad_social_sin_fondo.png"
-                                        alt="Escudo de Proximidad Social y Violencia de Género Contra la Mujer"
+                                        src="/img/proximidad_social_sin_fondo.png?v=3"
+                                        alt="Escudo de Proximidad Social y Atención a la Violencia de Género Contra la Mujer"
                                         className="relative z-10 w-[220px] object-contain drop-shadow-[0_20px_25px_rgba(21,34,56,0.15)] sm:w-[300px] xl:w-[400px]"
                                     />
 
@@ -271,7 +271,7 @@ export default function Welcome() {
                         <div className="flex items-center gap-5">
 
                             <img
-                                src="/img/proximidad_social_sin_fondo.png"
+                                src="/img/proximidad_social_sin_fondo.png?v=3"
                                 alt="Escudo institucional"
                                 className="h-16 w-16 shrink-0 object-contain"
                             />
@@ -279,7 +279,7 @@ export default function Welcome() {
                             <div>
 
                                 <p className="text-sm font-semibold">
-                                    Proximidad Social y Violencia de Género Contra la Mujer
+                                    Proximidad Social y Atención a la Violencia de Género Contra la Mujer
                                 </p>
 
                                 <p className="mt-2 text-xs text-slate-400">

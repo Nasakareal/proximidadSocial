@@ -48,7 +48,7 @@ export default function Login() {
                         <div className="relative mx-auto max-w-xl">
 
                             <img
-                                src="/img/proximidad_social_sin_fondo.png"
+                                src="/img/proximidad_social_sin_fondo.png?v=3"
                                 alt="Escudo institucional"
                                 className="mb-10 h-44 w-44 object-contain"
                             />
@@ -58,7 +58,7 @@ export default function Login() {
                             <h1 className="text-4xl font-bold leading-tight xl:text-5xl">
                                 Proximidad Social
                                 <span className="mt-3 block text-[#c3a7df]">
-                                    y Violencia de Género Contra la Mujer
+                                    y Atención a la Violencia de Género Contra la Mujer
                                 </span>
                             </h1>
 
@@ -89,7 +89,7 @@ export default function Login() {
                             </Link>
 
                             <img
-                                src="/img/proximidad_social_sin_fondo.png"
+                                src="/img/proximidad_social_sin_fondo.png?v=3"
                                 alt="Proximidad Social"
                                 className="mb-8 h-24 w-24 object-contain"
                             />

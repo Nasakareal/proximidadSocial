@@ -58,7 +58,7 @@ function PostCard({ post }: { post: Post }) {
             <div className="p-5 sm:p-6">
                 <div className="flex items-start gap-3">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#152238]">
-                        <img src="/img/proximidad_social_sin_fondo.png" alt="" className="h-9 w-9 object-contain" loading="lazy" />
+                        <img src="/img/proximidad_social_sin_fondo.png?v=3" alt="" className="h-9 w-9 object-contain" loading="lazy" />
                     </div>
                     <div className="min-w-0 flex-1">
                         <h3 className="font-bold text-[#152238]">Proximidad Social</h3>
