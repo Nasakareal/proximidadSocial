@@ -17,7 +17,7 @@ type pushGrant struct {
 }
 
 func PushAccessHash(ctx context.Context, user int64) (string, error) {
-	grants, err := db.Select[pushGrant](ctx, `SELECT CONCAT('role:',r.id,':',r.name,':',r.is_active) AS name FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=? UNION ALL SELECT CONCAT('permission:',p.name) AS name FROM role_user ru JOIN permission_role pr ON pr.role_id=ru.role_id JOIN permissions p ON p.id=pr.permission_id WHERE ru.user_id=? AND p.is_active=1 UNION ALL SELECT CONCAT('turn:',turno) AS name FROM personals WHERE user_id=? AND deleted_at IS NULL ORDER BY name`, user, user, user)
+	grants, err := db.Select[pushGrant](ctx, `SELECT CONVERT(CONCAT('role:',r.id,':',r.name,':',r.is_active) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=? UNION ALL SELECT CONVERT(CONCAT('permission:',p.name) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM role_user ru JOIN permission_role pr ON pr.role_id=ru.role_id JOIN permissions p ON p.id=pr.permission_id WHERE ru.user_id=? AND p.is_active=1 UNION ALL SELECT CONVERT(CONCAT('turn:',turno) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM personals WHERE user_id=? AND deleted_at IS NULL ORDER BY name`, user, user, user)
 	if err != nil {
 		return "", err
 	}
