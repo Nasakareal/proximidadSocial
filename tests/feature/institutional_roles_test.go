@@ -24,6 +24,9 @@ func TestInstitutionalRolesHaveExpectedPermissionBoundaries(t *testing.T) {
 		}
 	}
 
+	assertRoleDisplayName(t, ctx, "super_admin", "Superadministrador")
+	assertRoleDisplayName(t, ctx, "administrativo", "Administrador")
+
 	assertRolePermission(t, ctx, "administrativo", "configuracion.editar", true)
 	assertRolePermission(t, ctx, "administrativo", "usuarios.ver", true)
 	assertRolePermission(t, ctx, "administrativo", "usuarios.editar", false)
@@ -57,6 +60,18 @@ func TestInstitutionalRolesHaveExpectedPermissionBoundaries(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("expected no deletion permissions on non-administrator roles, got %d", count)
+	}
+}
+
+func assertRoleDisplayName(t *testing.T, ctx context.Context, role, expected string) {
+	t.Helper()
+
+	displayName, err := db.SelectOne[string](ctx, `SELECT display_name FROM roles WHERE name = ?`, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if displayName != expected {
+		t.Fatalf("expected role %s to be displayed as %q, got %q", role, expected, displayName)
 	}
 }
 

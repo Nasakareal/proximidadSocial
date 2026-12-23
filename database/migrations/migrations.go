@@ -45,4 +45,6 @@ var All = []db.Migration{
 	{Name: "2026_12_15_010000_seed_institutional_roles", Run: seedInstitutionalRoles},
 	{Name: "2026_12_15_020000_mobile_sync_push", Run: mobileSyncPush},
 	{Name: "2026_12_15_030000_add_turno_to_users", Run: addTurnoToUsers},
+	{Name: "2026_12_15_040000_distinguish_administrator_role_names", Run: distinguishAdministratorRoleNames},
+	{Name: "2026_12_15_050000_normalize_user_turnos", Run: normalizeUserTurnos},
 }

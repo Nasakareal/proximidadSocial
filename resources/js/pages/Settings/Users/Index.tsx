@@ -77,6 +77,12 @@ function normalize(value: string) {
         .toLowerCase();
 }
 
+function turnoLabel(turno: string) {
+    if (turno === 'TURNO A') return 'Turno A';
+    if (turno === 'TURNO B') return 'Turno B';
+    return 'Sin turno';
+}
+
 function StatCard({ title, value, icon }: { title: string; value: number; icon: IconName }) {
     return (
         <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -477,7 +483,7 @@ export default function Index({
                                                     #{item.id}
                                                 </span>
                                                 <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-[10px] font-semibold text-slate-600">
-                                                    {item.turno || 'Sin turno'}
+                                                    {turnoLabel(item.turno)}
                                                 </span>
                                                 {canWhatsapp && (
                                                     <span className="text-[10px] font-medium text-slate-600">
@@ -723,7 +729,7 @@ export default function Index({
                                                 },
                                                 {
                                                     label: 'Turno',
-                                                    value: modal.target.turno || 'Sin turno asignado',
+                                                    value: turnoLabel(modal.target.turno),
                                                 },
                                                 {
                                                     label: 'Fecha de registro',
@@ -803,13 +809,15 @@ export default function Index({
                                                 <div>
                                                     <label className="text-xs font-semibold">Turno</label>
 
-                                                    <input
-                                                        maxLength={80}
+                                                    <select
                                                         value={form.data.turno}
                                                         onChange={(event) => form.setData('turno', event.target.value)}
-                                                        placeholder="Ej. TURNO A"
                                                         className={inputClass}
-                                                    />
+                                                    >
+                                                        <option value="">Sin turno</option>
+                                                        <option value="TURNO A">Turno A</option>
+                                                        <option value="TURNO B">Turno B</option>
+                                                    </select>
                                                     <p className="mt-2 text-[11px] leading-5 text-slate-400">
                                                         Los comandantes solo podrán consultar y editar actividades de
                                                         usuarios con el mismo turno.

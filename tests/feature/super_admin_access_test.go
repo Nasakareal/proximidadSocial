@@ -30,6 +30,14 @@ func TestSuperAdminCanCreateAndManageAnotherSuperAdmin(t *testing.T) {
 	}
 
 	client.ActingAs(&actor).Post("/settings/users", url.Values{
+		"name":     {"Turno inválido"},
+		"email":    {"turno.invalido@example.test"},
+		"password": {"password-seguro-123"},
+		"role_id":  {strconv.FormatInt(superRoleID, 10)},
+		"turno":    {"TURNO NOCTURNO"},
+	}).AssertInvalid("turno")
+
+	client.ActingAs(&actor).Post("/settings/users", url.Values{
 		"name":     {"Segunda Superadmin"},
 		"email":    {"segunda.superadmin@example.test"},
 		"password": {"password-seguro-123"},
@@ -62,9 +70,9 @@ func TestSuperAdminCanCreateAndManageAnotherSuperAdmin(t *testing.T) {
 	}
 	roles := page.Prop[[]usershandler.RoleOption]("roles")
 	if !slices.ContainsFunc(roles, func(role usershandler.RoleOption) bool {
-		return role.ID == superRoleID && role.Name == "super_admin"
+		return role.ID == superRoleID && role.Name == "super_admin" && role.DisplayName == "Superadministrador"
 	}) {
-		t.Fatal("expected the super administrator role to be assignable")
+		t.Fatal("expected the Superadministrador role to be assignable with its distinct display name")
 	}
 
 	client.ActingAs(&actor).Put("/settings/users/"+strconv.FormatInt(targetID, 10), url.Values{

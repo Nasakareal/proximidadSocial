@@ -57,7 +57,7 @@ func (f *UserForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255)),
-		rule.Field(&f.Turno, rule.Max(80)),
+		rule.Field(&f.Turno, rule.In("", "TURNO A", "TURNO B").Message("Selecciona Turno A, Turno B o Sin turno.")),
 	)
 }
 
@@ -305,7 +305,11 @@ func Index(r *web.Request) *web.Response {
 			u.created_at,
 			u.updated_at,
 			COALESCE(roles.id, 0) AS role_id,
-			COALESCE(roles.display_name, '') AS role_names,
+			COALESCE(CASE roles.name
+				WHEN 'super_admin' THEN 'Superadministrador'
+				WHEN 'administrativo' THEN 'Administrador'
+				ELSE roles.display_name
+			END, '') AS role_names,
 			CASE WHEN roles.id IS NULL THEN 0 ELSE 1 END AS role_count,
 			CASE WHEN roles.name = 'super_admin' THEN 1 ELSE 0 END AS super_admin
 		FROM users u
@@ -351,7 +355,11 @@ func Index(r *web.Request) *web.Response {
 		SELECT
 			id,
 			name,
-			display_name,
+			CASE name
+				WHEN 'super_admin' THEN 'Superadministrador'
+				WHEN 'administrativo' THEN 'Administrador'
+				ELSE display_name
+			END AS display_name,
 			is_active
 		FROM roles
 		WHERE name <> 'beta_tester'
