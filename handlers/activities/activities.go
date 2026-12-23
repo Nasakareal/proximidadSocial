@@ -40,11 +40,11 @@ func (e *fieldError) Error() string       { return e.message }
 func invalid(field, message string) error { return &fieldError{field, message} }
 
 type access struct {
-	ViewOwn, ViewTeam, ViewAll, Create, EditOwn, EditTeam, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings bool
-	Map, Statistics, Export, StatisticsExport, AgendaView, AgendaCreate, AgendaEdit, AgendaCancel, AgendaComplete                               bool
-	Beta                                                                                                                                        bool
-	ActivityLimit                                                                                                                               int64
-	StorageLimitBytes                                                                                                                           int64
+	ViewOwn, ViewTeam, ViewAll, Create, EditOwn, EditTeam, EditAll, Delete, ManualDate, ManualLocation, ViewContact, ViewSettings, EditSettings, CatalogCreate bool
+	Map, Statistics, Export, StatisticsExport, AgendaView, AgendaCreate, AgendaEdit, AgendaCancel, AgendaComplete                                              bool
+	Beta                                                                                                                                                       bool
+	ActivityLimit                                                                                                                                              int64
+	StorageLimitBytes                                                                                                                                          int64
 }
 
 func permissions(ctx context.Context, id int64) (access, error) {
@@ -72,6 +72,7 @@ func permissions(ctx context.Context, id int64) (access, error) {
 		{"actividades.mapa_ver", &a.Map}, {"actividades.estadisticas_ver", &a.Statistics}, {"actividades.exportar", &a.Export}, {"actividades.estadisticas_exportar", &a.StatisticsExport},
 		{"agenda.ver", &a.AgendaView}, {"agenda.programar", &a.AgendaCreate}, {"agenda.editar", &a.AgendaEdit}, {"agenda.cancelar", &a.AgendaCancel}, {"agenda.realizar", &a.AgendaComplete},
 		{"configuracion.ver", &a.ViewSettings}, {"configuracion.editar", &a.EditSettings},
+		{"catalogos_actividades.crear", &a.CatalogCreate},
 	} {
 		allowed, err := services.HasPermission(ctx, id, p.name)
 		if err != nil {
@@ -105,14 +106,11 @@ func sameTurn(ctx context.Context, actorID, ownerID int64) (bool, error) {
 
 	count, err := db.SelectOne[int](ctx, `
 		SELECT COUNT(*)
-		FROM personals actor_personal
-		INNER JOIN personals owner_personal
-			ON owner_personal.turno = actor_personal.turno
-		WHERE actor_personal.user_id = ?
-		AND owner_personal.user_id = ?
-		AND actor_personal.turno <> ''
-		AND actor_personal.deleted_at IS NULL
-		AND owner_personal.deleted_at IS NULL
+		FROM users actor_user
+		INNER JOIN users owner_user ON owner_user.turno = actor_user.turno
+		WHERE actor_user.id = ?
+		AND owner_user.id = ?
+		AND actor_user.turno <> ''
 	`, actorID, ownerID)
 	if err != nil {
 		return false, err
@@ -240,10 +238,10 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
  CASE WHEN EXISTS (SELECT 1 FROM role_user ru JOIN roles rr ON rr.id=ru.role_id WHERE ru.user_id=a.user_id AND rr.name='super_admin') THEN 'Cuenta institucional' ELSE u.name END AS owner_name,
  (a.user_id = ?) AS is_own,
  EXISTS (
-  SELECT 1 FROM personals actor_personal
-  INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
-  WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
-  AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+  SELECT 1 FROM users actor_user
+  INNER JOIN users owner_user ON owner_user.turno=actor_user.turno
+  WHERE actor_user.id=? AND owner_user.id=a.user_id
+  AND actor_user.turno<>''
  ) AS is_team,
  a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
  DATE_FORMAT(a.activity_at, '%Y-%m-%dT%H:%i:%sZ') AS activity_at,
@@ -254,10 +252,10 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
  FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
  WHERE a.deleted_at IS NULL AND a.is_test=?
  AND (? OR a.user_id=? OR (? AND EXISTS (
-  SELECT 1 FROM personals actor_scope
-  INNER JOIN personals owner_scope ON owner_scope.turno=actor_scope.turno
-  WHERE actor_scope.user_id=? AND owner_scope.user_id=a.user_id
-  AND actor_scope.turno<>'' AND actor_scope.deleted_at IS NULL AND owner_scope.deleted_at IS NULL
+  SELECT 1 FROM users actor_scope
+  INNER JOIN users owner_scope ON owner_scope.turno=actor_scope.turno
+  WHERE actor_scope.id=? AND owner_scope.id=a.user_id
+  AND actor_scope.turno<>''
  )))`
 	args := []any{actor.ID, actor.ID, a.ViewContact, a.Beta, a.ViewAll, actor.ID, a.ViewTeam, actor.ID}
 	if agenda {
@@ -365,6 +363,7 @@ func index(r *web.Request, mobile bool) *web.Response {
 		"canCreateActivities": a.Create && a.canView(true, true), "canAttachOnCreate": a.canEdit(true, true), "canEditOwnActivities": a.EditOwn, "canEditAllActivities": a.EditAll || a.EditTeam,
 		"canDeleteActivities": a.Delete, "canManualDate": a.ManualDate, "canManualLocation": a.ManualLocation,
 		"canExportActivities": a.Export, "canViewContact": a.ViewContact, "canViewSettings": a.ViewSettings, "canManageSettings": a.EditSettings,
+		"canCreateActivityCatalogs": a.CatalogCreate && !a.Beta,
 	}
 	if mobile {
 		props["next_before"] = nextBefore

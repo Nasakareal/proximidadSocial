@@ -322,7 +322,8 @@ func index(r *web.Request, roles bool) *web.Response {
 		if err != nil {
 			return web.Fail(err)
 		}
-		permissions[i].CanAssign = canAssign && (super || (allowed && permissions[i].IsActive))
+		permissions[i].CanAssign = canAssign && permissions[i].IsActive &&
+			!services.IsDeletionPermission(permissions[i].Name) && (super || allowed)
 		permissions[i].CanManage = super
 	}
 

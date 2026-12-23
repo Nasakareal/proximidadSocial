@@ -17,7 +17,7 @@ type pushGrant struct {
 }
 
 func PushAccessHash(ctx context.Context, user int64) (string, error) {
-	grants, err := db.Select[pushGrant](ctx, `SELECT CONVERT(CONCAT('role:',r.id,':',r.name,':',r.is_active) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=? UNION ALL SELECT CONVERT(CONCAT('permission:',p.name) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM role_user ru JOIN permission_role pr ON pr.role_id=ru.role_id JOIN permissions p ON p.id=pr.permission_id WHERE ru.user_id=? AND p.is_active=1 UNION ALL SELECT CONVERT(CONCAT('turn:',turno) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM personals WHERE user_id=? AND deleted_at IS NULL ORDER BY name`, user, user, user)
+	grants, err := db.Select[pushGrant](ctx, `SELECT CONVERT(CONCAT('role:',r.id,':',r.name,':',r.is_active) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM role_user ru JOIN roles r ON r.id=ru.role_id WHERE ru.user_id=? UNION ALL SELECT CONVERT(CONCAT('permission:',p.name) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM role_user ru JOIN permission_role pr ON pr.role_id=ru.role_id JOIN permissions p ON p.id=pr.permission_id WHERE ru.user_id=? AND p.is_active=1 UNION ALL SELECT CONVERT(CONCAT('turn:',turno) USING utf8mb4) COLLATE utf8mb4_bin AS name FROM users WHERE id=? ORDER BY name`, user, user, user)
 	if err != nil {
 		return "", err
 	}
@@ -27,7 +27,7 @@ func PushAccessHash(ctx context.Context, user int64) (string, error) {
 		return "", err
 	}
 	if team {
-		rows, e := db.Select[pushGrant](ctx, `SELECT DISTINCT CONCAT('team:',p.user_id,':',p.turno) AS name FROM personals a JOIN personals p ON p.turno=a.turno WHERE a.user_id=? AND a.turno<>'' AND a.deleted_at IS NULL AND p.deleted_at IS NULL AND p.user_id IS NOT NULL ORDER BY name`, user)
+		rows, e := db.Select[pushGrant](ctx, `SELECT CONCAT('team:',member.id,':',member.turno) AS name FROM users actor JOIN users member ON member.turno=actor.turno WHERE actor.id=? AND actor.turno<>'' ORDER BY name`, user)
 		if e != nil {
 			return "", e
 		}
@@ -138,7 +138,7 @@ func processDevice(ctx context.Context, client *messaging.Client, d pushDevice) 
 		team = false
 		all = false
 	}
-	rows, err := db.Select[pushAgenda](ctx, `SELECT a.id,a.status,DATE_FORMAT(a.scheduled_at,'%Y-%m-%dT%H:%i:%sZ') AS scheduled,DATE_FORMAT(a.updated_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS updated FROM activities a WHERE a.deleted_at IS NULL AND a.is_test=? AND a.scheduled_at IS NOT NULL AND a.status IN ('programada','pospuesta','cancelada') AND ((a.user_id=? AND (? OR ? OR ?)) OR (? AND EXISTS(SELECT 1 FROM personals p JOIN personals o ON o.turno=p.turno WHERE p.user_id=? AND o.user_id=a.user_id AND p.turno<>'' AND p.deleted_at IS NULL AND o.deleted_at IS NULL))) AND (a.updated_at>=UTC_TIMESTAMP()-INTERVAL 10 MINUTE OR a.scheduled_at BETWEEN UTC_TIMESTAMP()-INTERVAL 2 HOUR AND UTC_TIMESTAMP()+INTERVAL 24 HOUR)`, beta > 0, d.UserID, own, all, team, team, d.UserID)
+	rows, err := db.Select[pushAgenda](ctx, `SELECT a.id,a.status,DATE_FORMAT(a.scheduled_at,'%Y-%m-%dT%H:%i:%sZ') AS scheduled,DATE_FORMAT(a.updated_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS updated FROM activities a WHERE a.deleted_at IS NULL AND a.is_test=? AND a.scheduled_at IS NOT NULL AND a.status IN ('programada','pospuesta','cancelada') AND ((a.user_id=? AND (? OR ? OR ?)) OR (? AND EXISTS(SELECT 1 FROM users actor JOIN users owner ON owner.turno=actor.turno WHERE actor.id=? AND owner.id=a.user_id AND actor.turno<>''))) AND (a.updated_at>=UTC_TIMESTAMP()-INTERVAL 10 MINUTE OR a.scheduled_at BETWEEN UTC_TIMESTAMP()-INTERVAL 2 HOUR AND UTC_TIMESTAMP()+INTERVAL 24 HOUR)`, beta > 0, d.UserID, own, all, team, team, d.UserID)
 	if err != nil {
 		return err
 	}

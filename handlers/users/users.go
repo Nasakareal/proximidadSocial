@@ -33,6 +33,7 @@ type UserRow struct {
 	RoleID        int64      `json:"role_id"`
 	CanManage     bool       `json:"can_manage"`
 	WhatsappPhone string     `json:"whatsapp_phone"`
+	Turno         string     `json:"turno"`
 }
 
 type RoleOption struct {
@@ -49,12 +50,14 @@ type UserForm struct {
 	RoleID        int64  `json:"role_id"`
 	Action        string `json:"action"`
 	WhatsappPhone string `json:"whatsapp_phone"`
+	Turno         string `json:"turno"`
 }
 
 func (f *UserForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Email, rule.Required, rule.Email, rule.Max(255)),
+		rule.Field(&f.Turno, rule.Max(80)),
 	)
 }
 
@@ -116,14 +119,19 @@ func audit(
 }
 
 func canManageTarget(ctx context.Context, actorID, targetID int64) (bool, error) {
-	protected, err := services.IsProtectedUser(ctx, targetID)
-	if err != nil || protected {
+	betaTester, err := userHasRole(ctx, targetID, services.BetaTesterRole)
+	if err != nil || betaTester {
 		return false, err
 	}
 
 	super, err := services.IsSuperAdmin(ctx, actorID)
 	if err != nil || super {
 		return super && err == nil, err
+	}
+
+	targetSuper, err := services.IsSuperAdmin(ctx, targetID)
+	if err != nil || targetSuper {
+		return false, err
 	}
 
 	count, err := db.SelectOne[int](ctx, `
@@ -146,21 +154,42 @@ func canManageTarget(ctx context.Context, actorID, targetID int64) (bool, error)
 	return err == nil && count == 0, err
 }
 
-func canAssignTargetRole(ctx context.Context, actorID, roleID int64) (bool, error) {
+func userHasRole(ctx context.Context, userID int64, role string) (bool, error) {
 	count, err := db.SelectOne[int](ctx, `
-		SELECT COUNT(*) FROM roles
-		WHERE id = ? AND is_active = 1 AND name <> 'super_admin'
-	`, roleID)
-	if err != nil || count == 0 {
+		SELECT COUNT(*)
+		FROM role_user ru
+		INNER JOIN roles r ON r.id = ru.role_id
+		WHERE ru.user_id = ? AND r.name = ?
+	`, userID, role)
+	return err == nil && count > 0, err
+}
+
+func canAssignTargetRole(ctx context.Context, actorID, roleID int64) (bool, error) {
+	super, err := services.IsSuperAdmin(ctx, actorID)
+	if err != nil {
 		return false, err
 	}
 
-	super, err := services.IsSuperAdmin(ctx, actorID)
-	if err != nil || super {
-		return super && err == nil, err
+	roleName, err := db.SelectOne[string](ctx, `
+		SELECT name FROM roles WHERE id = ? AND is_active = 1
+	`, roleID)
+	if db.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if roleName == services.BetaTesterRole {
+		return false, nil
+	}
+	if roleName == "super_admin" {
+		return super, nil
+	}
+	if super {
+		return true, nil
 	}
 
-	count, err = db.SelectOne[int](ctx, `
+	count, err := db.SelectOne[int](ctx, `
 		SELECT COUNT(*)
 		FROM permission_role target_pr
 		INNER JOIN permissions target_p ON target_p.id = target_pr.permission_id
@@ -194,12 +223,11 @@ func assignRole(
 		return errInvalidRole
 	}
 
-	_, err := db.SelectOne[int64](ctx, `
-		SELECT id
+	roleName, err := db.SelectOne[string](ctx, `
+		SELECT name
 		FROM roles
 		WHERE id = ?
 		AND is_active = 1
-		AND name <> 'super_admin'
 		FOR UPDATE
 	`, roleID)
 
@@ -209,6 +237,9 @@ func assignRole(
 
 	if err != nil {
 		return err
+	}
+	if roleName == services.BetaTesterRole {
+		return errInvalidRole
 	}
 
 	allowed, err := canAssignTargetRole(ctx, actorID, roleID)
@@ -260,11 +291,17 @@ func Index(r *web.Request) *web.Response {
 		permissions[permission] = allowed
 	}
 
+	actorSuper, err := services.IsSuperAdmin(r, actor.ID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	users, err := db.Select[UserRow](r, `
 		SELECT
 			u.id,
 			u.name,
 			u.email,
+			u.turno,
 			u.created_at,
 			u.updated_at,
 			COALESCE(roles.id, 0) AS role_id,
@@ -277,10 +314,15 @@ func Index(r *web.Request) *web.Response {
 		WHERE NOT EXISTS (
 			SELECT 1 FROM role_user protected_ru
 			INNER JOIN roles protected_r ON protected_r.id = protected_ru.role_id
-			WHERE protected_ru.user_id = u.id AND protected_r.name IN ('super_admin','beta_tester')
+			WHERE protected_ru.user_id = u.id AND protected_r.name = 'beta_tester'
 		)
+		AND (? = 1 OR NOT EXISTS (
+			SELECT 1 FROM role_user super_ru
+			INNER JOIN roles super_r ON super_r.id = super_ru.role_id
+			WHERE super_ru.user_id = u.id AND super_r.name = 'super_admin'
+		))
 		ORDER BY u.id DESC
-	`)
+	`, actorSuper)
 
 	if err != nil {
 		return web.Fail(err)
@@ -312,9 +354,11 @@ func Index(r *web.Request) *web.Response {
 			display_name,
 			is_active
 		FROM roles
-		WHERE name NOT IN ('super_admin','beta_tester') AND is_active = 1
+		WHERE name <> 'beta_tester'
+		AND (? = 1 OR name <> 'super_admin')
+		AND is_active = 1
 		ORDER BY display_name
-	`)
+	`, actorSuper)
 
 	if err != nil {
 		return web.Fail(err)
@@ -379,6 +423,7 @@ func Store(r *web.Request) *web.Response {
 
 	form.Name = strings.TrimSpace(form.Name)
 	form.Email = strings.ToLower(strings.TrimSpace(form.Email))
+	form.Turno = strings.Join(strings.Fields(form.Turno), " ")
 
 	if form.Name == "" {
 		return web.Invalid("name", "El nombre es obligatorio.")
@@ -414,11 +459,12 @@ func Store(r *web.Request) *web.Response {
 				name,
 				email,
 				password,
+				turno,
 				created_at,
 				updated_at
 			)
-			VALUES (?, ?, ?, NOW(), NOW())
-		`, form.Name, form.Email, password)
+			VALUES (?, ?, ?, ?, NOW(), NOW())
+		`, form.Name, form.Email, password, form.Turno)
 
 		if err != nil {
 			return err
@@ -511,6 +557,7 @@ func Update(r *web.Request) *web.Response {
 
 	form.Name = strings.TrimSpace(form.Name)
 	form.Email = strings.ToLower(strings.TrimSpace(form.Email))
+	form.Turno = strings.Join(strings.Fields(form.Turno), " ")
 	if form.Action == "edit" && form.Name == "" {
 		return web.Invalid("name", "El nombre es obligatorio.")
 	}
@@ -549,7 +596,7 @@ func Update(r *web.Request) *web.Response {
 			return err
 		}
 
-		protected, err := services.IsProtectedUser(ctx, id)
+		protected, err := userHasRole(ctx, id, services.BetaTesterRole)
 		if err != nil {
 			return err
 		}
@@ -625,10 +672,13 @@ func Update(r *web.Request) *web.Response {
 			_, err = db.Exec(ctx, `
 				UPDATE users SET name = ?,
 					email_verified_at = CASE WHEN email = ? THEN email_verified_at ELSE NULL END,
-					email = ?, updated_at = NOW()
+					email = ?, turno = ?, updated_at = NOW()
 				WHERE id = ?
-			`, form.Name, form.Email, form.Email, id)
+			`, form.Name, form.Email, form.Email, form.Turno, id)
 			if err != nil {
+				return err
+			}
+			if _, err = db.Exec(ctx, `UPDATE personals SET turno = ?, revision = revision + 1 WHERE user_id = ? AND deleted_at IS NULL`, form.Turno, id); err != nil {
 				return err
 			}
 			description = "Actualización de usuario: " + form.Name

@@ -111,10 +111,10 @@ func MapPoints(r *web.Request) *web.Response {
 		args = append(args, actor.ID)
 	} else if a.ViewTeam && !a.ViewAll {
 		where += ` AND (a.user_id=? OR EXISTS (
-		 SELECT 1 FROM personals actor_personal
-		 INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
-		 WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
-		 AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+		 SELECT 1 FROM users actor_user
+		 INNER JOIN users owner_user ON owner_user.turno=actor_user.turno
+		 WHERE actor_user.id=? AND owner_user.id=a.user_id
+		 AND actor_user.turno<>''
 		))`
 		args = append(args, actor.ID, actor.ID)
 	}

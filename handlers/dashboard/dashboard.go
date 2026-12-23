@@ -73,10 +73,10 @@ func loadFeed(r *web.Request, userID int64, viewTeam, viewAll, beta bool, cursor
 	args := []any{beta}
 	if viewTeam && !viewAll {
 		query += ` AND (a.user_id=? OR EXISTS (
-		 SELECT 1 FROM personals actor_personal
-		 INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
-		 WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
-		 AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+		 SELECT 1 FROM users actor_user
+		 INNER JOIN users owner_user ON owner_user.turno=actor_user.turno
+		 WHERE actor_user.id=? AND owner_user.id=a.user_id
+		 AND actor_user.turno<>''
 		))`
 		args = append(args, userID, userID)
 	} else if !viewAll {

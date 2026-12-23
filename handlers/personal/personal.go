@@ -335,6 +335,7 @@ func save(r *web.Request, creating bool) *web.Response {
 		if e != nil {
 			return e
 		}
+		var linkedUserID int64
 		if !creating {
 			s, e := find(ctx, id, true)
 			if e != nil {
@@ -349,6 +350,7 @@ func save(r *web.Request, creating bool) *web.Response {
 				}
 			}
 			rk = s.RecordKey
+			linkedUserID = s.UserID
 			var old map[string]string
 			if e = unseal(k, "profile:"+rk, s.Payload, &old); e != nil {
 				return e
@@ -386,6 +388,11 @@ func save(r *web.Request, creating bool) *web.Response {
 		} else {
 			_, e = db.Exec(ctx, `UPDATE personals SET nombre=?,ap_paterno=?,ap_materno=?,grado=?,puesto=?,area=?,turno=?,categoria=?,estatus=?,employee_hash=?,curp_hash=?,payload=?,revision=revision+1 WHERE id=?`, append(args, id)...)
 			if e != nil {
+				return e
+			}
+		}
+		if linkedUserID > 0 {
+			if _, e = db.Exec(ctx, `UPDATE users SET turno=?,updated_at=NOW() WHERE id=?`, pub["turno"], linkedUserID); e != nil {
 				return e
 			}
 		}
@@ -519,6 +526,15 @@ func Link(r *web.Request) *web.Response {
 		_, e = db.Exec(ctx, `UPDATE personals SET user_id=?,revision=revision+1 WHERE id=?`, uid, id)
 		if e != nil {
 			return e
+		}
+		if f.UserID > 0 {
+			turno, e := db.SelectOne[string](ctx, `SELECT turno FROM personals WHERE id=?`, id)
+			if e != nil {
+				return e
+			}
+			if _, e = db.Exec(ctx, `UPDATE users SET turno=?,updated_at=NOW() WHERE id=?`, turno, f.UserID); e != nil {
+				return e
+			}
 		}
 		return audit(ctx, u, id, "vincular")
 	})

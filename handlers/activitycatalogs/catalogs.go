@@ -29,6 +29,7 @@ type CatalogRow struct {
 type CatalogForm struct {
 	Name     string `json:"name"`
 	IsActive bool   `json:"is_active"`
+	ReturnTo string `json:"return_to"`
 }
 
 func (f *CatalogForm) Rules() validation.Rules {
@@ -48,12 +49,19 @@ var errAssigned = errors.New("opcion de catalogo en uso")
 
 const baseURL = "/settings/activity-catalogs"
 
+func actionAllowed(ctx context.Context, actorID int64, action string) (bool, error) {
+	if action == "ver" || action == "crear" {
+		return services.HasPermission(ctx, actorID, "catalogos_actividades."+action)
+	}
+	return services.HasAllPermissions(ctx, actorID, "catalogos_actividades.ver", "catalogos_actividades."+action)
+}
+
 func authorize(r *web.Request, action string) (*models.User, *web.Response) {
 	actor := models.CurrentUser(r)
 	if actor == nil {
 		return nil, web.Abort(http.StatusUnauthorized)
 	}
-	allowed, err := services.HasAllPermissions(r, actor.ID, "catalogos_actividades.ver", "catalogos_actividades."+action)
+	allowed, err := actionAllowed(r, actor.ID, action)
 	if err != nil {
 		return nil, web.Fail(err)
 	}
@@ -64,7 +72,7 @@ func authorize(r *web.Request, action string) (*models.User, *web.Response) {
 }
 
 func checkMutation(ctx context.Context, actorID int64, action string) error {
-	allowed, err := services.HasAllPermissions(ctx, actorID, "catalogos_actividades.ver", "catalogos_actividades."+action)
+	allowed, err := actionAllowed(ctx, actorID, action)
 	if err != nil {
 		return err
 	}
@@ -203,6 +211,9 @@ func save(r *web.Request, c catalog, updating bool) *web.Response {
 		return mobilehttp.Success("Opción guardada correctamente.")
 	}
 	r.Session().Flash("status", "Opción guardada correctamente.")
+	if !updating && (form.ReturnTo == "/activities" || form.ReturnTo == "/activities/agenda") {
+		return web.Redirect(form.ReturnTo)
+	}
 	return web.Redirect(baseURL)
 }
 

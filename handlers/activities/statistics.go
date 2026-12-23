@@ -50,10 +50,10 @@ func StatisticsIndex(r *web.Request) *web.Response {
 	 FROM activities a JOIN users u ON u.id=a.user_id JOIN activity_sectors s ON s.id=a.sector_id JOIN activity_types t ON t.id=a.activity_type_id
 	 WHERE a.deleted_at IS NULL AND a.status='realizada' AND a.is_test=?
 	 AND (? OR a.user_id=? OR (? AND EXISTS (
-	  SELECT 1 FROM personals actor_personal
-	  INNER JOIN personals owner_personal ON owner_personal.turno=actor_personal.turno
-	  WHERE actor_personal.user_id=? AND owner_personal.user_id=a.user_id
-	  AND actor_personal.turno<>'' AND actor_personal.deleted_at IS NULL AND owner_personal.deleted_at IS NULL
+	  SELECT 1 FROM users actor_user
+	  INNER JOIN users owner_user ON owner_user.turno=actor_user.turno
+	  WHERE actor_user.id=? AND owner_user.id=a.user_id
+	  AND actor_user.turno<>''
 	 )))`, actor.ID, a.Beta, a.ViewAll, actor.ID, a.ViewTeam, actor.ID)
 	if err != nil {
 		return web.Fail(err)

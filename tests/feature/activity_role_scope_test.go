@@ -29,11 +29,11 @@ func TestActivityRolesEnforceTheSameScopeOnMobile(t *testing.T) {
 	assignTestRole(t, ctx, otherShift.ID, "operativo")
 	assignTestRole(t, ctx, administrative.ID, "administrativo")
 
-	linkTestPersonal(t, ctx, operative.ID, "TURNO A")
-	linkTestPersonal(t, ctx, teamLeader.ID, "TURNO A")
-	linkTestPersonal(t, ctx, teamMember.ID, "TURNO A")
-	linkTestPersonal(t, ctx, otherShift.ID, "TURNO B")
-	linkTestPersonal(t, ctx, administrative.ID, "ADMINISTRATIVO")
+	assignTestTurno(t, ctx, operative.ID, "TURNO A")
+	assignTestTurno(t, ctx, teamLeader.ID, "TURNO A")
+	assignTestTurno(t, ctx, teamMember.ID, "TURNO A")
+	assignTestTurno(t, ctx, otherShift.ID, "TURNO B")
+	assignTestTurno(t, ctx, administrative.ID, "ADMINISTRATIVO")
 
 	sectorID, typeID := testActivityCatalogs(t, ctx)
 	operativeActivity := createTestActivity(t, ctx, operative.ID, sectorID, typeID)
@@ -52,7 +52,8 @@ func TestActivityRolesEnforceTheSameScopeOnMobile(t *testing.T) {
 	leaderAPI.GetJSON("/api/v1/activities").
 		AssertOK().
 		AssertJSONCount("activities", 2).
-		AssertJSONMissing(map[string]any{"id": float64(otherActivity)})
+		AssertJSONPath("activities.0.id", float64(teamActivity)).
+		AssertJSONPath("activities.1.id", float64(operativeActivity))
 	leaderAPI.PutJSON("/api/v1/activities/"+fmt.Sprint(teamActivity), update).AssertOK()
 	leaderAPI.PutJSON("/api/v1/activities/"+fmt.Sprint(otherActivity), update).AssertNotFound()
 
@@ -74,14 +75,10 @@ func assignTestRole(t *testing.T, ctx context.Context, userID int64, role string
 	}
 }
 
-func linkTestPersonal(t *testing.T, ctx context.Context, userID int64, shift string) {
+func assignTestTurno(t *testing.T, ctx context.Context, userID int64, shift string) {
 	t.Helper()
 
-	if _, err := db.Exec(ctx, `
-		INSERT INTO personals (
-			record_key, user_id, nombre, turno, categoria, estatus, payload
-		) VALUES (?, ?, ?, ?, 'OPERATIVO', 'ACTIVO', '{}')
-	`, fmt.Sprintf("%032x", userID), userID, fmt.Sprintf("Personal %d", userID), shift); err != nil {
+	if _, err := db.Exec(ctx, `UPDATE users SET turno=? WHERE id=?`, shift, userID); err != nil {
 		t.Fatal(err)
 	}
 }

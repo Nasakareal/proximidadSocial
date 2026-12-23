@@ -7,6 +7,7 @@ import type { User, IconName } from '../../../layouts/AppLayout';
 interface UserRow extends User {
     role_names: string;
     whatsapp_phone: string;
+    turno: string;
     role_count: number;
     super_admin: boolean;
     can_manage: boolean;
@@ -48,7 +49,7 @@ function initials(name: string) {
         .trim()
         .split(/\s+/)
         .slice(0, 2)
-        .map(word => word.charAt(0))
+        .map((word) => word.charAt(0))
         .join('')
         .toUpperCase();
 }
@@ -76,15 +77,7 @@ function normalize(value: string) {
         .toLowerCase();
 }
 
-function StatCard({
-    title,
-    value,
-    icon,
-}: {
-    title: string;
-    value: number;
-    icon: IconName;
-}) {
+function StatCard({ title, value, icon }: { title: string; value: number; icon: IconName }) {
     return (
         <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[#79529b]/10 text-[#79529b]">
@@ -92,13 +85,9 @@ function StatCard({
             </div>
 
             <div>
-                <p className="text-xs font-medium text-slate-500">
-                    {title}
-                </p>
+                <p className="text-xs font-medium text-slate-500">{title}</p>
 
-                <p className="mt-1 text-3xl font-bold text-[#152238]">
-                    {value}
-                </p>
+                <p className="mt-1 text-3xl font-bold text-[#152238]">{value}</p>
             </div>
         </div>
     );
@@ -132,18 +121,15 @@ export default function Index({
         role_id: 0,
         action: '',
         whatsapp_phone: '',
+        turno: '',
     });
 
-    const withRoles = users.filter(
-        item => item.role_count > 0
-    ).length;
+    const withRoles = users.filter((item) => item.role_count > 0).length;
 
-    const filteredUsers = users.filter(item => {
+    const filteredUsers = users.filter((item) => {
         const term = normalize(search.trim());
 
-        const matchesSearch = normalize(
-            `${item.name} ${item.email} ${item.role_names}`
-        ).includes(term);
+        const matchesSearch = normalize(`${item.name} ${item.email} ${item.role_names} ${item.turno}`).includes(term);
 
         const matchesRole =
             roleFilter === 'all' ||
@@ -153,20 +139,14 @@ export default function Index({
         return matchesSearch && matchesRole;
     });
 
-    const totalPages = Math.max(
-        1,
-        Math.ceil(filteredUsers.length / pageSize)
-    );
+    const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
 
     const currentPage = Math.min(page, totalPages);
 
-    const visibleUsers = filteredUsers.slice(
-        (currentPage - 1) * pageSize,
-        currentPage * pageSize
-    );
+    const visibleUsers = filteredUsers.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
     function canEditUser(target: UserRow) {
-        return canEditUsers && target.can_manage === true && !target.super_admin;
+        return canEditUsers && target.can_manage === true;
     }
 
     function canDeleteUser(target: UserRow) {
@@ -174,11 +154,16 @@ export default function Index({
     }
 
     function canAssignRole(target: UserRow) {
-        return canAssignRoles && target.can_manage === true && !target.super_admin && target.id !== user.id && roles.some(role => role.is_active && role.id !== target.role_id);
+        return (
+            canAssignRoles &&
+            target.can_manage === true &&
+            target.id !== user.id &&
+            roles.some((role) => role.is_active && role.id !== target.role_id)
+        );
     }
 
     function canResetPassword(target: UserRow) {
-        return canResetPasswords && target.can_manage === true && !target.super_admin;
+        return canResetPasswords && target.can_manage === true;
     }
 
     function canOpenModal(mode: ModalMode, target: UserRow | null) {
@@ -221,10 +206,7 @@ export default function Index({
         setOpenMenuId(null);
     }, [search, roleFilter, currentPage, pageSize]);
 
-    function openModal(
-        mode: ModalMode,
-        target: UserRow | null = null
-    ) {
+    function openModal(mode: ModalMode, target: UserRow | null = null) {
         if (!canOpenModal(mode, target)) return;
 
         setOpenMenuId(null);
@@ -237,6 +219,7 @@ export default function Index({
             role_id: mode === 'role' ? 0 : (target?.role_id ?? 0),
             action: mode,
             whatsapp_phone: target?.whatsapp_phone ?? '',
+            turno: target?.turno ?? '',
         });
 
         setShowPassword(false);
@@ -291,17 +274,11 @@ export default function Index({
         }
 
         if (['edit', 'role', 'password', 'whatsapp'].includes(modal.mode) && modal.target) {
-            form.put(
-                `/settings/users/${modal.target.id}`,
-                options
-            );
+            form.put(`/settings/users/${modal.target.id}`, options);
         }
 
         if (modal.mode === 'delete' && modal.target) {
-            form.delete(
-                `/settings/users/${modal.target.id}`,
-                options
-            );
+            form.delete(`/settings/users/${modal.target.id}`, options);
         }
     }
 
@@ -319,80 +296,48 @@ export default function Index({
         'mt-2 w-full rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-[#79529b] focus:ring-2 focus:ring-[#79529b]/10';
 
     return (
-        <AppLayout
-            user={user}
-            title="Administración de usuarios"
-            canManageSettings={canManageSettings}
-        >
+        <AppLayout user={user} title="Administración de usuarios" canManageSettings={canManageSettings}>
             <Head title="Administración de usuarios" />
 
             <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-10">
-
                 <Link
                     href="/settings"
                     className="mb-6 inline-flex items-center gap-2 text-xs font-semibold text-[#79529b] hover:underline"
                 >
-                    <Icon
-                        name="chevron"
-                        className="h-4 w-4 rotate-180"
-                    />
+                    <Icon name="chevron" className="h-4 w-4 rotate-180" />
                     Volver a configuración
                 </Link>
 
                 <section className="relative overflow-hidden rounded-xl bg-[#152238] px-6 py-9 text-white sm:px-10">
-
                     <div className="absolute -right-20 -top-48 h-[480px] w-[480px] rounded-full border border-white/10" />
 
                     <div className="absolute -right-10 -top-32 h-[360px] w-[360px] rounded-full border border-white/10" />
 
                     <div className="relative flex items-center justify-between gap-5">
-
                         <div>
                             <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#c4a9e0]">
                                 Control de acceso
                             </p>
 
-                            <h1 className="mt-3 text-3xl font-bold tracking-tight">
-                                Administración de usuarios
-                            </h1>
+                            <h1 className="mt-3 text-3xl font-bold tracking-tight">Administración de usuarios</h1>
 
                             <p className="mt-3 max-w-xl text-sm leading-7 text-slate-300">
-                                Gestione las cuentas institucionales y los accesos
-                                del personal a la plataforma.
+                                Gestione las cuentas institucionales y los accesos del personal a la plataforma.
                             </p>
                         </div>
 
                         <div className="hidden h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/5 sm:flex">
-                            <Icon
-                                name="users"
-                                className="h-12 w-12 text-[#c4a9e0]"
-                            />
+                            <Icon name="users" className="h-12 w-12 text-[#c4a9e0]" />
                         </div>
-
                     </div>
-
                 </section>
 
                 <div className="mt-6 grid gap-4 md:grid-cols-3">
+                    <StatCard title="Usuarios registrados" value={users.length} icon="users" />
 
-                    <StatCard
-                        title="Usuarios registrados"
-                        value={users.length}
-                        icon="users"
-                    />
+                    <StatCard title="Con rol asignado" value={withRoles} icon="shield" />
 
-                    <StatCard
-                        title="Con rol asignado"
-                        value={withRoles}
-                        icon="shield"
-                    />
-
-                    <StatCard
-                        title="Sin rol asignado"
-                        value={users.length - withRoles}
-                        icon="user"
-                    />
-
+                    <StatCard title="Sin rol asignado" value={users.length - withRoles} icon="user" />
                 </div>
 
                 {status && (
@@ -406,15 +351,10 @@ export default function Index({
                 )}
 
                 <section className="mt-7 rounded-xl border border-slate-200 bg-white shadow-sm">
-
                     <div className="border-b border-slate-100 p-5 sm:p-6">
-
                         <div className="flex flex-wrap items-center justify-between gap-4">
-
                             <div>
-                                <h2 className="text-lg font-bold">
-                                    Directorio de usuarios
-                                </h2>
+                                <h2 className="text-lg font-bold">Directorio de usuarios</h2>
 
                                 <p className="mt-1 text-xs text-slate-500">
                                     {filteredUsers.length} registros encontrados
@@ -431,11 +371,9 @@ export default function Index({
                                     Nuevo usuario
                                 </button>
                             )}
-
                         </div>
 
                         <div className="mt-6 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px_130px]">
-
                             <div className="relative">
                                 <Icon
                                     name="search"
@@ -446,7 +384,7 @@ export default function Index({
                                     type="search"
                                     aria-label="Buscar usuarios"
                                     value={search}
-                                    onChange={event => {
+                                    onChange={(event) => {
                                         setSearch(event.target.value);
                                         setPage(1);
                                     }}
@@ -458,7 +396,7 @@ export default function Index({
                             <select
                                 aria-label="Filtrar por rol"
                                 value={roleFilter}
-                                onChange={event => {
+                                onChange={(event) => {
                                     setRoleFilter(event.target.value);
                                     setPage(1);
                                 }}
@@ -472,7 +410,7 @@ export default function Index({
                             <select
                                 aria-label="Registros por página"
                                 value={pageSize}
-                                onChange={event => {
+                                onChange={(event) => {
                                     setPageSize(Number(event.target.value));
                                     setPage(1);
                                 }}
@@ -482,19 +420,17 @@ export default function Index({
                                 <option value={25}>25 registros</option>
                                 <option value={50}>50 registros</option>
                             </select>
-
                         </div>
-
                     </div>
 
                     <div className="p-5 sm:p-6">
                         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                            {visibleUsers.map(item => {
+                            {visibleUsers.map((item) => {
                                 const canEdit = canEditUser(item);
                                 const canDelete = canDeleteUser(item);
                                 const canRole = canAssignRole(item);
                                 const canPassword = canResetPassword(item);
-                                const canWhatsapp = canManageWhatsapp && canEdit;
+                                const canWhatsapp = canManageWhatsapp && canEdit && !item.super_admin;
                                 const hasActions = canEdit || canDelete || canRole || canPassword || canWhatsapp;
                                 const menuOpen = hasActions && openMenuId === item.id;
 
@@ -516,26 +452,49 @@ export default function Index({
 
                                                 <span className="min-w-0 flex-1">
                                                     <span className="flex flex-wrap items-center gap-2">
-                                                        <span className="break-words text-sm font-bold text-[#152238]">{item.name}</span>
+                                                        <span className="break-words text-sm font-bold text-[#152238]">
+                                                            {item.name}
+                                                        </span>
                                                         {item.id === user.id && (
-                                                            <span className="rounded bg-slate-100 px-2 py-1 text-[9px] text-slate-500">Tú</span>
+                                                            <span className="rounded bg-slate-100 px-2 py-1 text-[9px] text-slate-500">
+                                                                Tú
+                                                            </span>
                                                         )}
                                                     </span>
-                                                    <span className="mt-1 block break-all text-xs text-slate-500">{item.email}</span>
+                                                    <span className="mt-1 block break-all text-xs text-slate-500">
+                                                        {item.email}
+                                                    </span>
                                                 </span>
                                             </span>
 
                                             <span className="mt-5 flex flex-wrap items-center gap-2">
-                                                <span className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold ${item.role_names ? 'bg-[#79529b]/10 text-[#79529b]' : 'bg-slate-100 text-slate-500'}`}>
+                                                <span
+                                                    className={`rounded-md px-2.5 py-1.5 text-[10px] font-semibold ${item.role_names ? 'bg-[#79529b]/10 text-[#79529b]' : 'bg-slate-100 text-slate-500'}`}
+                                                >
                                                     {item.role_names || 'Sin rol asignado'}
                                                 </span>
-                                                <span className="text-[10px] font-medium text-slate-400">#{item.id}</span>
-                                                {canWhatsapp && <span className="text-[10px] font-medium text-slate-600">{item.whatsapp_phone ? 'WhatsApp configurado' : 'Sin teléfono autorizado'}</span>}
+                                                <span className="text-[10px] font-medium text-slate-400">
+                                                    #{item.id}
+                                                </span>
+                                                <span className="rounded-md bg-slate-100 px-2.5 py-1.5 text-[10px] font-semibold text-slate-600">
+                                                    {item.turno || 'Sin turno'}
+                                                </span>
+                                                {canWhatsapp && (
+                                                    <span className="text-[10px] font-medium text-slate-600">
+                                                        {item.whatsapp_phone
+                                                            ? 'WhatsApp configurado'
+                                                            : 'Sin teléfono autorizado'}
+                                                    </span>
+                                                )}
                                             </span>
 
                                             <span className="block mt-5 border-t border-slate-100 pt-4">
-                                                <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-400">Fecha de registro</span>
-                                                <span className="mt-1 block text-xs font-semibold text-slate-600">{formatDate(item.created_at)}</span>
+                                                <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                                                    Fecha de registro
+                                                </span>
+                                                <span className="mt-1 block text-xs font-semibold text-slate-600">
+                                                    {formatDate(item.created_at)}
+                                                </span>
                                             </span>
                                         </button>
 
@@ -550,7 +509,12 @@ export default function Index({
                                                     onClick={() => setOpenMenuId(menuOpen ? null : item.id)}
                                                     className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-[#79529b]/10 hover:text-[#79529b] focus-visible:ring-2 focus-visible:ring-[#79529b]"
                                                 >
-                                                    <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+                                                    <svg
+                                                        viewBox="0 0 24 24"
+                                                        fill="currentColor"
+                                                        className="h-5 w-5"
+                                                        aria-hidden="true"
+                                                    >
                                                         <circle cx="12" cy="5" r="1.7" />
                                                         <circle cx="12" cy="12" r="1.7" />
                                                         <circle cx="12" cy="19" r="1.7" />
@@ -558,21 +522,35 @@ export default function Index({
                                                 </button>
 
                                                 {menuOpen && (
-                                                    <div id={`user-menu-${item.id}`} className="absolute right-0 top-full mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                                                    <div
+                                                        id={`user-menu-${item.id}`}
+                                                        className="absolute right-0 top-full mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+                                                    >
                                                         {canEdit && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => openModal('edit', item)}
                                                                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-[#79529b]/10 hover:text-[#79529b]"
                                                             >
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+                                                                <svg
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                    stroke="currentColor"
+                                                                    strokeWidth="1.6"
+                                                                    className="h-4 w-4"
+                                                                    aria-hidden="true"
+                                                                >
                                                                     <path d="M4 16l-1 5 5-1L21 7l-4-4L4 16zM14 6l4 4" />
                                                                 </svg>
                                                                 Editar
                                                             </button>
                                                         )}
                                                         {canWhatsapp && (
-                                                            <button type="button" onClick={() => openModal('whatsapp', item)} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-[#79529b]/10 hover:text-[#79529b]">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openModal('whatsapp', item)}
+                                                                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-[#79529b]/10 hover:text-[#79529b]"
+                                                            >
                                                                 WhatsApp institucional
                                                             </button>
                                                         )}
@@ -602,7 +580,14 @@ export default function Index({
                                                                 onClick={() => openModal('delete', item)}
                                                                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-red-600 hover:bg-red-50"
                                                             >
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+                                                                <svg
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                    stroke="currentColor"
+                                                                    strokeWidth="1.6"
+                                                                    className="h-4 w-4"
+                                                                    aria-hidden="true"
+                                                                >
                                                                     <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
                                                                 </svg>
                                                                 Eliminar
@@ -624,29 +609,21 @@ export default function Index({
                                 </div>
                                 <h3 className="mt-5 text-lg font-bold">No se encontraron usuarios</h3>
                                 <p className="mt-2 text-sm text-slate-500">
-                                    {canCreateUsers ? 'Modifique los filtros o registre un nuevo usuario.' : 'Modifique los filtros de búsqueda.'}
+                                    {canCreateUsers
+                                        ? 'Modifique los filtros o registre un nuevo usuario.'
+                                        : 'Modifique los filtros de búsqueda.'}
                                 </p>
                             </div>
                         )}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 px-6 py-5">
-
                         <p className="text-xs text-slate-500">
-                            Mostrando {
-                                filteredUsers.length === 0
-                                    ? 0
-                                    : (currentPage - 1) * pageSize + 1
-                            } a {
-                                Math.min(
-                                    currentPage * pageSize,
-                                    filteredUsers.length
-                                )
-                            } de {filteredUsers.length} usuarios
+                            Mostrando {filteredUsers.length === 0 ? 0 : (currentPage - 1) * pageSize + 1} a{' '}
+                            {Math.min(currentPage * pageSize, filteredUsers.length)} de {filteredUsers.length} usuarios
                         </p>
 
                         <div className="flex items-center gap-2">
-
                             <button
                                 type="button"
                                 disabled={currentPage === 1}
@@ -668,57 +645,39 @@ export default function Index({
                             >
                                 Siguiente
                             </button>
-
                         </div>
-
                     </div>
-
                 </section>
 
                 <div className="mt-6 flex items-start gap-3 rounded-xl border border-[#79529b]/10 bg-[#79529b]/5 p-5">
-
-                    <Icon
-                        name="shield"
-                        className="h-6 w-6 shrink-0 text-[#79529b]"
-                    />
+                    <Icon name="shield" className="h-6 w-6 shrink-0 text-[#79529b]" />
 
                     <div>
-                        <h3 className="text-sm font-bold">
-                            Protección de cuentas institucionales
-                        </h3>
+                        <h3 className="text-sm font-bold">Protección de cuentas institucionales</h3>
 
                         <p className="mt-2 text-xs leading-6 text-slate-500">
-                            Las operaciones de creación, modificación y eliminación
-                            se registran en la auditoría del sistema y están sujetas
-                            a las facultades autorizadas de cada usuario.
+                            Las operaciones de creación, modificación y eliminación se registran en la auditoría del
+                            sistema y están sujetas a las facultades autorizadas de cada usuario.
                         </p>
                     </div>
-
                 </div>
-
             </div>
 
             {modal && canOpenModal(modal.mode, modal.target) && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#101c30]/60 p-4 backdrop-blur-sm">
-
                     <div
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="user-modal-title"
                         className="my-auto w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl"
                     >
-
                         <div className="flex items-center justify-between bg-[#152238] px-6 py-6 text-white">
-
                             <div>
                                 <p className="text-[10px] font-semibold uppercase tracking-widest text-[#c4a9e0]">
                                     Administración institucional
                                 </p>
 
-                                <h2
-                                    id="user-modal-title"
-                                    className="mt-2 text-xl font-bold"
-                                >
+                                <h2 id="user-modal-title" className="mt-2 text-xl font-bold">
                                     {modalTitles[modal.mode]}
                                 </h2>
                             </div>
@@ -732,36 +691,27 @@ export default function Index({
                             >
                                 <Icon name="close" />
                             </button>
-
                         </div>
 
                         <form onSubmit={submit}>
-
                             <div className="max-h-[65vh] overflow-y-auto p-6">
-
                                 {modal.mode === 'view' && modal.target && (
                                     <div>
-
                                         <div className="flex items-center gap-4 rounded-xl bg-slate-50 p-5">
-
                                             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#79529b] text-xl font-bold text-white">
                                                 {initials(modal.target.name)}
                                             </div>
 
                                             <div>
-                                                <h3 className="text-lg font-bold">
-                                                    {modal.target.name}
-                                                </h3>
+                                                <h3 className="text-lg font-bold">{modal.target.name}</h3>
 
                                                 <p className="mt-1 break-all text-xs text-slate-500">
                                                     {modal.target.email}
                                                 </p>
                                             </div>
-
                                         </div>
 
                                         <div className="mt-6 grid gap-5 sm:grid-cols-2">
-
                                             {[
                                                 {
                                                     label: 'Identificador',
@@ -772,6 +722,10 @@ export default function Index({
                                                     value: modal.target.role_names || 'Sin rol',
                                                 },
                                                 {
+                                                    label: 'Turno',
+                                                    value: modal.target.turno || 'Sin turno asignado',
+                                                },
+                                                {
                                                     label: 'Fecha de registro',
                                                     value: formatDate(modal.target.created_at),
                                                 },
@@ -779,88 +733,102 @@ export default function Index({
                                                     label: 'Última modificación',
                                                     value: formatDate(modal.target.updated_at),
                                                 },
-                                            ].map(item => (
+                                            ].map((item) => (
                                                 <div key={item.label}>
-                                                    <p className="text-xs text-slate-500">
-                                                        {item.label}
-                                                    </p>
+                                                    <p className="text-xs text-slate-500">{item.label}</p>
 
-                                                    <p className="mt-2 text-sm font-semibold">
-                                                        {item.value}
-                                                    </p>
+                                                    <p className="mt-2 text-sm font-semibold">{item.value}</p>
                                                 </div>
                                             ))}
-
                                         </div>
-
                                     </div>
                                 )}
 
-                                {(['create', 'edit', 'role', 'password', 'whatsapp'].includes(modal.mode)) && (
+                                {['create', 'edit', 'role', 'password', 'whatsapp'].includes(modal.mode) && (
                                     <div className="space-y-5">
-
                                         {modal.mode === 'whatsapp' && (
                                             <div className="space-y-3">
-                                                <p className="text-sm text-slate-600">Autoriza un número para abrir el menú institucional de {modal.target?.name}. El rol debe incluir whatsapp.consultar. Las consultas privadas requieren iniciar sesión.</p>
-                                                <label className="block text-xs font-semibold">Número autorizado<input autoFocus type="tel" maxLength={32} className={inputClass} placeholder="+52 443 000 0000" value={form.data.whatsapp_phone} onChange={e => form.setData('whatsapp_phone', e.target.value)} /></label>
-                                                <p className="text-xs text-slate-500">Deja el campo vacío y guarda para revocar el acceso.</p>
+                                                <p className="text-sm text-slate-600">
+                                                    Autoriza un número para abrir el menú institucional de{' '}
+                                                    {modal.target?.name}. El rol debe incluir whatsapp.consultar. Las
+                                                    consultas privadas requieren iniciar sesión.
+                                                </p>
+                                                <label className="block text-xs font-semibold">
+                                                    Número autorizado
+                                                    <input
+                                                        autoFocus
+                                                        type="tel"
+                                                        maxLength={32}
+                                                        className={inputClass}
+                                                        placeholder="+52 443 000 0000"
+                                                        value={form.data.whatsapp_phone}
+                                                        onChange={(e) => form.setData('whatsapp_phone', e.target.value)}
+                                                    />
+                                                </label>
+                                                <p className="text-xs text-slate-500">
+                                                    Deja el campo vacío y guarda para revocar el acceso.
+                                                </p>
                                             </div>
                                         )}
                                         {(modal.mode === 'create' || modal.mode === 'edit') && (
                                             <>
                                                 <div>
-                                                    <label className="text-xs font-semibold">
-                                                        Nombre completo
-                                                    </label>
+                                                    <label className="text-xs font-semibold">Nombre completo</label>
 
                                                     <input
                                                         autoFocus
                                                         required
                                                         maxLength={255}
                                                         value={form.data.name}
-                                                        onChange={event =>
-                                                            form.setData('name', event.target.value)
-                                                        }
+                                                        onChange={(event) => form.setData('name', event.target.value)}
                                                         placeholder="Nombre del personal"
                                                         className={inputClass}
                                                     />
                                                 </div>
 
                                                 <div>
-                                                    <label className="text-xs font-semibold">
-                                                        Correo electrónico
-                                                    </label>
+                                                    <label className="text-xs font-semibold">Correo electrónico</label>
 
                                                     <input
                                                         required
                                                         type="email"
                                                         maxLength={255}
                                                         value={form.data.email}
-                                                        onChange={event =>
-                                                            form.setData('email', event.target.value)
-                                                        }
+                                                        onChange={(event) => form.setData('email', event.target.value)}
                                                         placeholder="usuario@correo.com"
                                                         className={inputClass}
                                                     />
+                                                </div>
+
+                                                <div>
+                                                    <label className="text-xs font-semibold">Turno</label>
+
+                                                    <input
+                                                        maxLength={80}
+                                                        value={form.data.turno}
+                                                        onChange={(event) => form.setData('turno', event.target.value)}
+                                                        placeholder="Ej. TURNO A"
+                                                        className={inputClass}
+                                                    />
+                                                    <p className="mt-2 text-[11px] leading-5 text-slate-400">
+                                                        Los comandantes solo podrán consultar y editar actividades de
+                                                        usuarios con el mismo turno.
+                                                    </p>
                                                 </div>
                                             </>
                                         )}
 
                                         {(modal.mode === 'create' || modal.mode === 'role') && (
                                             <div>
-                                                <label
-                                                    htmlFor="user-role"
-                                                    className="text-xs font-semibold"
-                                                >
+                                                <label htmlFor="user-role" className="text-xs font-semibold">
                                                     Rol institucional
                                                 </label>
 
                                                 <select
                                                     id="user-role"
                                                     required
-                                                    disabled={Boolean(modal.target?.super_admin)}
                                                     value={form.data.role_id || ''}
-                                                    onChange={event =>
+                                                    onChange={(event) =>
                                                         form.setData('role_id', Number(event.target.value))
                                                     }
                                                     className={`${inputClass} disabled:opacity-60`}
@@ -870,15 +838,19 @@ export default function Index({
                                                     </option>
 
                                                     {roles
-                                                        .filter(role =>
-                                                            role.is_active && role.name !== 'super_admin' &&
-                                                            (modal.mode !== 'role' || role.id !== modal.target?.role_id)
+                                                        .filter(
+                                                            (role) =>
+                                                                role.is_active &&
+                                                                (modal.mode !== 'role' ||
+                                                                    role.id !== modal.target?.role_id),
                                                         )
-                                                        .map(role => (
+                                                        .map((role) => (
                                                             <option
                                                                 key={role.id}
                                                                 value={role.id}
-                                                                disabled={!role.is_active && role.id !== modal.target?.role_id}
+                                                                disabled={
+                                                                    !role.is_active && role.id !== modal.target?.role_id
+                                                                }
                                                             >
                                                                 {role.display_name}
                                                                 {!role.is_active && ' (Inactivo)'}
@@ -890,14 +862,13 @@ export default function Index({
                                                     El usuario heredará los permisos del único rol seleccionado.
                                                 </p>
 
-                                                {modal.target?.super_admin ? (
-                                                    <p className="mt-2 text-xs font-semibold text-[#79529b]">
-                                                        El rol de superadministrador está protegido.
-                                                    </p>
-                                                ) : !roles.some(role => role.is_active && role.name !== 'super_admin') && (
+                                                {!roles.some((role) => role.is_active) && (
                                                     <p className="mt-2 text-xs text-slate-500">
                                                         No hay roles activos disponibles para nuevas asignaciones.{' '}
-                                                        <Link href="/settings/roles" className="font-semibold text-[#79529b] hover:underline">
+                                                        <Link
+                                                            href="/settings/roles"
+                                                            className="font-semibold text-[#79529b] hover:underline"
+                                                        >
                                                             Administrar roles
                                                         </Link>
                                                     </p>
@@ -908,19 +879,16 @@ export default function Index({
                                         {(modal.mode === 'create' || modal.mode === 'password') && (
                                             <div>
                                                 <label className="text-xs font-semibold">
-                                                    {modal.mode === 'create'
-                                                        ? 'Contraseña'
-                                                        : 'Nueva contraseña'}
+                                                    {modal.mode === 'create' ? 'Contraseña' : 'Nueva contraseña'}
                                                 </label>
 
                                                 <div className="relative">
-
                                                     <input
                                                         type={showPassword ? 'text' : 'password'}
                                                         required
                                                         autoComplete="new-password"
                                                         value={form.data.password}
-                                                        onChange={event =>
+                                                        onChange={(event) =>
                                                             form.setData('password', event.target.value)
                                                         }
                                                         placeholder="Contraseña de acceso"
@@ -934,41 +902,34 @@ export default function Index({
                                                     >
                                                         {showPassword ? 'Ocultar' : 'Mostrar'}
                                                     </button>
-
                                                 </div>
 
                                                 <p className="mt-2 text-[11px] leading-5 text-slate-400">
-                                                    Utilice una contraseña de al menos 12 caracteres.
-                                                    Si modifica una contraseña, se revocarán
-                                                    las sesiones registradas de esa cuenta.
+                                                    Utilice una contraseña de al menos 12 caracteres. Si modifica una
+                                                    contraseña, se revocarán las sesiones registradas de esa cuenta.
                                                 </p>
                                             </div>
                                         )}
-
                                     </div>
                                 )}
 
                                 {modal.mode === 'delete' && modal.target && (
                                     <div>
-
                                         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-red-600">
                                             <Icon name="info" className="h-7 w-7" />
                                         </div>
 
-                                        <h3 className="mt-5 text-lg font-bold">
-                                            ¿Eliminar esta cuenta?
-                                        </h3>
+                                        <h3 className="mt-5 text-lg font-bold">¿Eliminar esta cuenta?</h3>
 
                                         <p className="mt-3 text-sm leading-7 text-slate-600">
-                                            Está a punto de eliminar permanentemente
-                                            al usuario <strong>{modal.target.name}</strong>,
-                                            incluyendo sus sesiones y la asignación de su rol.
+                                            Está a punto de eliminar permanentemente al usuario{' '}
+                                            <strong>{modal.target.name}</strong>, incluyendo sus sesiones y la
+                                            asignación de su rol.
                                         </p>
 
                                         <p className="mt-3 text-xs font-semibold text-red-600">
                                             Esta acción no se puede deshacer.
                                         </p>
-
                                     </div>
                                 )}
 
@@ -978,20 +939,15 @@ export default function Index({
                                         className="mt-5 space-y-2 rounded-lg border border-red-200 bg-red-50 p-4"
                                     >
                                         {Object.entries(form.errors).map(([key, message]) => (
-                                            <p
-                                                key={key}
-                                                className="text-xs font-medium text-red-700"
-                                            >
+                                            <p key={key} className="text-xs font-medium text-red-700">
                                                 {String(message)}
                                             </p>
                                         ))}
                                     </div>
                                 )}
-
                             </div>
 
                             <div className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 p-5">
-
                                 <button
                                     type="button"
                                     disabled={form.processing}
@@ -1005,28 +961,24 @@ export default function Index({
                                     <button
                                         type="submit"
                                         disabled={form.processing}
-                                        className={`rounded-lg px-6 py-3 text-xs font-semibold text-white transition disabled:opacity-50 ${modal.mode === 'delete'
-                                            ? 'bg-red-600 hover:bg-red-700'
-                                            : 'bg-[#79529b] hover:bg-[#654384]'
-                                            }`}
+                                        className={`rounded-lg px-6 py-3 text-xs font-semibold text-white transition disabled:opacity-50 ${
+                                            modal.mode === 'delete'
+                                                ? 'bg-red-600 hover:bg-red-700'
+                                                : 'bg-[#79529b] hover:bg-[#654384]'
+                                        }`}
                                     >
                                         {form.processing
                                             ? 'Procesando...'
                                             : modal.mode === 'delete'
-                                                ? 'Eliminar definitivamente'
-                                                : 'Guardar usuario'}
+                                              ? 'Eliminar definitivamente'
+                                              : 'Guardar usuario'}
                                     </button>
                                 )}
-
                             </div>
-
                         </form>
-
                     </div>
-
                 </div>
             )}
-
         </AppLayout>
     );
 }

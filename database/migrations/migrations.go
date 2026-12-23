@@ -44,4 +44,5 @@ var All = []db.Migration{
 	{Name: "2026_12_12_050000_create_whatsapp_authorizations", Run: createWhatsappAuthorizations},
 	{Name: "2026_12_15_010000_seed_institutional_roles", Run: seedInstitutionalRoles},
 	{Name: "2026_12_15_020000_mobile_sync_push", Run: mobileSyncPush},
+	{Name: "2026_12_15_030000_add_turno_to_users", Run: addTurnoToUsers},
 }
