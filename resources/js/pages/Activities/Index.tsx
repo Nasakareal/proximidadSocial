@@ -5,6 +5,7 @@ import AppLayout, { Icon } from '../../layouts/AppLayout';
 import type { User } from '../../layouts/AppLayout';
 import EvidenceCarousel, { EvidenceGallery } from '../../components/EvidenceCarousel';
 import { activityDay, downloadPoa } from '../../lib/poaExport';
+import { shareActivityOnWhatsApp } from '../../lib/activityWhatsApp';
 
 type Status = 'realizada' | 'programada' | 'cancelada' | 'pospuesta';
 type Source = '' | 'gps' | 'manual';
@@ -28,6 +29,8 @@ type Activity = {
     street_number: string | null;
     neighborhood: string | null;
     liaison: string | null;
+    operational_cell: string | null;
+    official_unit: string | null;
     description: string;
     attendees: number | null;
     children: number | null;
@@ -54,6 +57,8 @@ type Form = {
     street_number: string;
     neighborhood: string;
     liaison: string;
+    operational_cell: string;
+    official_unit: string;
     description: string;
     attendees: number | null;
     children: number | null;
@@ -123,6 +128,8 @@ const blank = (): Form => ({
     street_number: '',
     neighborhood: '',
     liaison: '',
+    operational_cell: '',
+    official_unit: '',
     description: '',
     attendees: null,
     children: null,
@@ -285,6 +292,8 @@ export default function Index({
                   street_number: completion.street_number ?? '',
                   neighborhood: completion.neighborhood ?? '',
                   liaison: completion.liaison ?? '',
+                  operational_cell: completion.operational_cell ?? '',
+                  official_unit: completion.official_unit ?? '',
                   description: completion.description,
                   contact: canViewContact ? (completion.contact ?? '') : '',
               }
@@ -536,6 +545,8 @@ export default function Index({
                 street_number: a.street_number ?? '',
                 neighborhood: a.neighborhood ?? '',
                 liaison: a.liaison ?? '',
+                operational_cell: a.operational_cell ?? '',
+                official_unit: a.official_unit ?? '',
                 description: a.description,
                 attendees: a.attendees,
                 children: a.children,
@@ -804,7 +815,7 @@ export default function Index({
         );
     }
     function textField(
-        key: 'street' | 'street_number' | 'neighborhood' | 'liaison' | 'contact',
+        key: 'street' | 'street_number' | 'neighborhood' | 'liaison' | 'operational_cell' | 'official_unit' | 'contact',
         label: string,
         max: number,
         required = false,
@@ -1269,41 +1280,49 @@ export default function Index({
                                         />
                                     </div>
                                 )}
-                                {(a.can_edit || a.can_delete) && (
-                                    <div data-activity-menu className="absolute right-3 top-3">
-                                        <button
-                                            type="button"
-                                            aria-label={`Acciones de actividad ${a.id}`}
-                                            aria-expanded={menu === a.id}
-                                            className="rounded-md px-2 py-1 font-bold text-slate-500 hover:bg-slate-100"
-                                            onClick={() => setMenu(menu === a.id ? null : a.id)}
-                                        >
-                                            ⋮
-                                        </button>
-                                        {menu === a.id && (
-                                            <div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                                                {a.can_edit && (
-                                                    <button
-                                                        type="button"
-                                                        className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50"
-                                                        onClick={() => open({ mode: 'edit', row: a })}
-                                                    >
-                                                        Editar
-                                                    </button>
-                                                )}
-                                                {a.can_delete && (
-                                                    <button
-                                                        type="button"
-                                                        className="block w-full rounded px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
-                                                        onClick={() => open({ mode: 'delete', row: a })}
-                                                    >
-                                                        Eliminar
-                                                    </button>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                                <div data-activity-menu className="absolute right-3 top-3">
+                                    <button
+                                        type="button"
+                                        aria-label={`Acciones de actividad ${a.id}`}
+                                        aria-expanded={menu === a.id}
+                                        className="rounded-md px-2 py-1 font-bold text-slate-500 hover:bg-slate-100"
+                                        onClick={() => setMenu(menu === a.id ? null : a.id)}
+                                    >
+                                        ⋮
+                                    </button>
+                                    {menu === a.id && (
+                                        <div className="absolute right-0 z-10 mt-1 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                                            <button
+                                                type="button"
+                                                className="block w-full rounded px-3 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
+                                                onClick={() => {
+                                                    setMenu(null);
+                                                    void shareActivityOnWhatsApp(a);
+                                                }}
+                                            >
+                                                Compartir por WhatsApp
+                                            </button>
+                                            {a.can_edit && (
+                                                <button
+                                                    type="button"
+                                                    className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-slate-50"
+                                                    onClick={() => open({ mode: 'edit', row: a })}
+                                                >
+                                                    Editar
+                                                </button>
+                                            )}
+                                            {a.can_delete && (
+                                                <button
+                                                    type="button"
+                                                    className="block w-full rounded px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
+                                                    onClick={() => open({ mode: 'delete', row: a })}
+                                                >
+                                                    Eliminar
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
                             </article>
                         ))}
                     </div>
@@ -1467,6 +1486,8 @@ export default function Index({
                                     <Detail label="Municipio" value={row.municipality} />
                                     <Detail label="Lugar" value={row.place} />
                                     <Detail label="Enlace de vinculación" value={row.liaison} />
+                                    <Detail label="Célula / adscripción" value={row.operational_cell} />
+                                    <Detail label="Unidad oficial y placas" value={row.official_unit} />
                                     <Detail label="Última actualización" value={fmt(row.updated_at)} />
                                 </dl>
                                 <dl className="space-y-4">
@@ -1828,6 +1849,10 @@ export default function Index({
                                                 Si no existe número exterior, escribe S/N.
                                             </p>
                                             {textField('liaison', 'Enlace de vinculación', 255)}
+                                            <div className="grid gap-4 sm:grid-cols-2">
+                                                {textField('operational_cell', 'Célula / adscripción', 180)}
+                                                {textField('official_unit', 'Unidad oficial y placas', 180)}
+                                            </div>
                                             {area('description', 'Descripción de la actividad *', 10000, true)}
                                         </fieldset>
                                         <fieldset disabled={busy} className="space-y-4 border-t border-slate-200 pt-4">

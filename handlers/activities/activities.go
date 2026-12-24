@@ -174,6 +174,8 @@ type ActivityRow struct {
 	Municipality      string   `json:"municipality"`
 	Place             string   `json:"place"`
 	Liaison           *string  `json:"liaison"`
+	OperationalCell   *string  `json:"operational_cell"`
+	OfficialUnit      *string  `json:"official_unit"`
 	Description       string   `json:"description"`
 	Attendees         *int64   `json:"attendees"`
 	Children          *int64   `json:"children"`
@@ -205,6 +207,8 @@ type ActivityForm struct {
 	Municipality           string   `json:"municipality"`
 	Place                  string   `json:"place"`
 	Liaison                string   `json:"liaison"`
+	OperationalCell        string   `json:"operational_cell"`
+	OfficialUnit           string   `json:"official_unit"`
 	Description            string   `json:"description"`
 	Attendees              *int64   `json:"attendees"`
 	Children               *int64   `json:"children"`
@@ -245,7 +249,7 @@ func activityRows(r *web.Request, actor *models.User, a access, id, before int64
  ) AS is_team,
  a.sector_id, s.name AS sector_name, a.activity_type_id, t.name AS activity_type_name,
  DATE_FORMAT(a.activity_at, '%Y-%m-%dT%H:%i:%sZ') AS activity_at,
- a.status, a.municipality, a.place, a.street, a.street_number, a.neighborhood, a.liaison, a.description, a.attendees, a.children, a.students, a.attendance_notes, a.agreements,
+ a.status, a.municipality, a.place, a.street, a.street_number, a.neighborhood, a.liaison, a.operational_cell, a.official_unit, a.description, a.attendees, a.children, a.students, a.attendance_notes, a.agreements,
  CASE WHEN ? THEN a.contact ELSE NULL END AS contact,
  a.latitude, a.longitude, a.location_source, a.location_accuracy_m,
  DATE_FORMAT(a.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at, DATE_FORMAT(a.updated_at, '%Y-%m-%dT%H:%i:%sZ') AS updated_at
@@ -401,6 +405,7 @@ func (f *ActivityForm) validate() error {
 		required bool
 	}{
 		{"municipality", &f.Municipality, 120, true}, {"street", &f.Street, 180, true}, {"street_number", &f.StreetNumber, 40, true}, {"neighborhood", &f.Neighborhood, 180, true}, {"liaison", &f.Liaison, 255, false},
+		{"operational_cell", &f.OperationalCell, 180, false}, {"official_unit", &f.OfficialUnit, 180, false},
 		{"description", &f.Description, 10000, true}, {"attendance_notes", &f.AttendanceNotes, 10000, false}, {"agreements", &f.Agreements, 10000, false}, {"contact", &f.Contact, 4000, false},
 	} {
 		*item.value = strings.TrimSpace(*item.value)
@@ -704,8 +709,8 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 			return err
 		}
 		if creating {
-			result, err := db.Exec(ctx, `INSERT INTO activities (user_id,is_test,sector_id,activity_type_id,activity_at,status,municipality,place,street,street_number,neighborhood,liaison,description,attendees,children,students,attendance_notes,agreements,contact,latitude,longitude,location_source,location_accuracy_m,date_override_reason,location_override_reason,created_at,updated_at)
-   VALUES (?,?,?,?,COALESCE(?,UTC_TIMESTAMP(6)),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, actor.ID, a.Beta, form.SectorID, form.ActivityTypeID, date, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), nullable(form.Contact), lat, lon, source, accuracy, dateReason, locationReason)
+			result, err := db.Exec(ctx, `INSERT INTO activities (user_id,is_test,sector_id,activity_type_id,activity_at,status,municipality,place,street,street_number,neighborhood,liaison,operational_cell,official_unit,description,attendees,children,students,attendance_notes,agreements,contact,latitude,longitude,location_source,location_accuracy_m,date_override_reason,location_override_reason,created_at,updated_at)
+   VALUES (?,?,?,?,COALESCE(?,UTC_TIMESTAMP(6)),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, actor.ID, a.Beta, form.SectorID, form.ActivityTypeID, date, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), nullable(form.OperationalCell), nullable(form.OfficialUnit), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), nullable(form.Contact), lat, lon, source, accuracy, dateReason, locationReason)
 			if err != nil {
 				return err
 			}
@@ -726,7 +731,7 @@ func save(r *web.Request, creating, mobile, completing bool) *web.Response {
 				return err
 			}
 		}
-		_, err = db.Exec(ctx, `UPDATE activities SET sector_id=?,activity_type_id=?,status=?,municipality=?,place=?,street=?,street_number=?,neighborhood=?,liaison=?,description=?,attendees=?,children=?,students=?,attendance_notes=?,agreements=?,updated_by=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, form.SectorID, form.ActivityTypeID, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), actor.ID, id)
+		_, err = db.Exec(ctx, `UPDATE activities SET sector_id=?,activity_type_id=?,status=?,municipality=?,place=?,street=?,street_number=?,neighborhood=?,liaison=?,operational_cell=?,official_unit=?,description=?,attendees=?,children=?,students=?,attendance_notes=?,agreements=?,updated_by=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?`, form.SectorID, form.ActivityTypeID, form.Status, form.Municipality, form.Place, form.Street, form.StreetNumber, form.Neighborhood, nullable(form.Liaison), nullable(form.OperationalCell), nullable(form.OfficialUnit), form.Description, form.Attendees, form.Children, form.Students, nullable(form.AttendanceNotes), nullable(form.Agreements), actor.ID, id)
 		if err != nil {
 			return err
 		}
